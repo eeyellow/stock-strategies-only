@@ -3,6 +3,7 @@ from pathlib import Path
 
 FINMIND_URL = "https://api.finmindtrade.com/api/v4/data"
 TELEGRAM_API = "https://api.telegram.org/bot{token}/sendMessage"
+LINE_PUSH_API = "https://api.line.me/v2/bot/message/push"
 
 # ── 快取（parquet）──
 FINMIND_CACHE_DIR = os.environ.get(

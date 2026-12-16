@@ -28,7 +28,12 @@ from stock_strategies.sheet import (
     write_performance,
 )
 from stock_strategies.evaluate import evaluate
-from stock_strategies.notify import send_telegram, format_messages
+from stock_strategies.notify import (
+    format_messages,
+    has_line_config,
+    has_telegram_config,
+    send_notifications,
+)
 from stock_strategies.market import get_market_state, apply_market_filter
 from stock_strategies.night_session import (
     get_night_session,
@@ -40,8 +45,6 @@ from stock_strategies.performance import update_performance, summary as perf_sum
 
 REQUIRED_ENV = [
     "FINMIND_TOKEN",
-    "TELEGRAM_BOT_TOKEN",
-    "TELEGRAM_CHAT_ID",
     "GOOGLE_SHEET_ID",
     "GOOGLE_CREDS_JSON",
 ]
@@ -49,6 +52,8 @@ REQUIRED_ENV = [
 
 def main():
     missing = [k for k in REQUIRED_ENV if not os.environ.get(k)]
+    if not (has_line_config() or has_telegram_config()):
+        missing.append("LINE_CHANNEL_ACCESS_TOKEN+LINE_USER_ID (or TELEGRAM_*)")
     if missing:
         print(f"❌ 缺少環境變數: {missing}", file=sys.stderr)
         sys.exit(1)
@@ -121,15 +126,15 @@ def main():
         print(f"⚠️ Performance 追蹤失敗: {e}", file=sys.stderr)
         stats = None
 
-    # 7. 發送 Telegram
-    print("發送 Telegram...")
-    for msg in format_messages(results, watchlist, market=market, night_note=night_note):
-        send_telegram(msg)
-        time.sleep(0.5)
+    # 7. 發送推播（LINE / Telegram）
+    print("發送推播通知...")
+    messages = format_messages(results, watchlist, market=market, night_note=night_note)
 
-    # 8. 若有累積的成績單，額外推一則摘要
+    # 8. 若有累積的成績單，額外附上一則摘要
     if stats and stats["count"] >= 5:
-        send_telegram(_format_perf_message(stats))
+        messages.append(_format_perf_message(stats))
+
+    send_notifications(messages)
 
     print("✅ 完成")
 

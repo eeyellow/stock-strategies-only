@@ -18,13 +18,16 @@ except ImportError:
 
 from stock_strategies.night_session import get_night_session
 from stock_strategies.sheet import read_latest_signals
-from stock_strategies.notify import send_telegram, format_premarket
+from stock_strategies.notify import (
+    format_premarket,
+    has_line_config,
+    has_telegram_config,
+    send_notifications,
+)
 
 
 REQUIRED_ENV = [
     "FINMIND_TOKEN",
-    "TELEGRAM_BOT_TOKEN",
-    "TELEGRAM_CHAT_ID",
     "GOOGLE_SHEET_ID",
     "GOOGLE_CREDS_JSON",
 ]
@@ -32,6 +35,8 @@ REQUIRED_ENV = [
 
 def main():
     missing = [k for k in REQUIRED_ENV if not os.environ.get(k)]
+    if not (has_line_config() or has_telegram_config()):
+        missing.append("LINE_CHANNEL_ACCESS_TOKEN+LINE_USER_ID (or TELEGRAM_*)")
     if missing:
         print(f"❌ 缺少環境變數: {missing}", file=sys.stderr)
         sys.exit(1)
@@ -55,9 +60,9 @@ def main():
         signals = []
     print(f"  → {len(signals)} 筆")
 
-    # 3. 發送 Telegram 盤前快報
-    print("發送 Telegram 盤前快報...")
-    send_telegram(format_premarket(night, signals))
+    # 3. 發送盤前快報（LINE / Telegram）
+    print("發送盤前快報...")
+    send_notifications([format_premarket(night, signals)])
     print("✅ 完成")
 
 

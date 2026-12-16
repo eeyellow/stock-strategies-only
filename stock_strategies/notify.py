@@ -1,11 +1,43 @@
 import os
+import re
 import sys
 from datetime import datetime
 
 import numpy as np
 import requests
 
-from .config import CONFIG, TELEGRAM_API
+from .config import CONFIG, LINE_PUSH_API, TELEGRAM_API
+
+LINE_MAX_TEXT_LEN = 4500
+LINE_MAX_BATCH = 5
+
+
+def _strip_markdown(text: str) -> str:
+    """移除 Telegram Markdown 標記，避免 LINE 顯示多餘的 * 或 _。"""
+    cleaned = re.sub(r"\*([^*\n]+)\*", r"\1", text)
+    cleaned = re.sub(r"(?<!\w)_([^_\n]+)_(?!\w)", r"\1", cleaned)
+    return cleaned
+
+
+def _split_text(text: str, max_len: int = LINE_MAX_TEXT_LEN) -> list[str]:
+    """依換行切分過長訊息，符合 LINE 單則 5000 字元限制。"""
+    if len(text) <= max_len:
+        return [text]
+    chunks: list[str] = []
+    current: list[str] = []
+    current_len = 0
+    for line in text.splitlines():
+        line_len = len(line) + 1
+        if current and current_len + line_len > max_len:
+            chunks.append("\n".join(current))
+            current = [line]
+            current_len = len(line)
+        else:
+            current.append(line)
+            current_len += line_len
+    if current:
+        chunks.append("\n".join(current))
+    return chunks
 
 
 def send_telegram(text: str):
@@ -18,6 +50,69 @@ def send_telegram(text: str):
     r = requests.post(url, json=payload, timeout=10)
     if not r.ok:
         print(f"Telegram 送失敗: {r.text}", file=sys.stderr)
+
+
+def send_line_messages(texts: list[str]):
+    """透過 LINE Messaging API Push 一次發送多則純文字訊息。"""
+    token = os.environ["LINE_CHANNEL_ACCESS_TOKEN"]
+    user_id = os.environ["LINE_USER_ID"]
+
+    chunks: list[str] = []
+    for text in texts:
+        cleaned = _strip_markdown(text).strip()
+        if cleaned:
+            chunks.extend(_split_text(cleaned))
+
+    if not chunks:
+        return
+
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Content-Type": "application/json",
+    }
+    for i in range(0, len(chunks), LINE_MAX_BATCH):
+        batch = chunks[i : i + LINE_MAX_BATCH]
+        payload = {
+            "to": user_id,
+            "messages": [{"type": "text", "text": msg} for msg in batch],
+        }
+        r = requests.post(LINE_PUSH_API, headers=headers, json=payload, timeout=15)
+        if not r.ok:
+            print(f"LINE 送失敗 ({r.status_code}): {r.text}", file=sys.stderr)
+
+
+def send_line(text: str):
+    """透過 LINE Messaging API Push 發送單則訊息。"""
+    send_line_messages([text])
+
+
+def has_line_config() -> bool:
+    return bool(
+        os.environ.get("LINE_CHANNEL_ACCESS_TOKEN") and os.environ.get("LINE_USER_ID")
+    )
+
+
+def has_telegram_config() -> bool:
+    return bool(
+        os.environ.get("TELEGRAM_BOT_TOKEN") and os.environ.get("TELEGRAM_CHAT_ID")
+    )
+
+
+def send_notifications(texts: list[str]):
+    """依已設定的環境變數發送推播（支援 LINE 與 Telegram）。"""
+    sent = False
+    if has_line_config():
+        send_line_messages(texts)
+        sent = True
+    if has_telegram_config():
+        for msg in texts:
+            send_telegram(msg)
+        sent = True
+    if not sent:
+        raise RuntimeError(
+            "未設定推播環境變數（請設定 LINE_CHANNEL_ACCESS_TOKEN + LINE_USER_ID，"
+            "或 TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID）"
+        )
 
 
 def _trend_emoji(chg: float) -> str:
