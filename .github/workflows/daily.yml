@@ -1,9 +1,7 @@
 name: V3 Daily Signal
 
 on:
-  schedule:
-    # Taiwan time 14:30 = UTC 06:30, after market close.
-    - cron: "30 6 * * 1-5"
+  # 改由 Cloudflare Worker Cron 準時於台灣時間 14:30 (UTC 06:30) 透過 workflow_dispatch 觸發
   workflow_dispatch:
 
 jobs:
