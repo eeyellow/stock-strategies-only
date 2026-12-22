@@ -23,6 +23,16 @@ jobs:
       - run: uv sync --frozen
       - run: uv run pytest -q
 
+  worker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: node --test worker/stock-cron-trigger.test.mjs
+
   frontend:
     runs-on: ubuntu-latest
     timeout-minutes: 10
