@@ -134,7 +134,7 @@ def test_read_holdings_creates_sheet_when_missing(monkeypatch):
 
     monkeypatch.setattr(sheet, "get_gsheet", lambda: FakeSheet())
     assert sheet.read_holdings() == []
-    assert created["title"] == "Holdings"
+    assert created["title"] == sheet.SHEET_HOLDINGS
     assert created["headers"] == sheet.HOLDINGS_HEADERS
 
 
