@@ -10,10 +10,8 @@ V3.2 每日選股訊號系統
 執行: uv run python main.py
 """
 
-import os
 import sys
 import time
-from datetime import datetime
 
 try:
     from dotenv import load_dotenv
@@ -34,6 +32,7 @@ from stock_strategies.notify import (
     has_telegram_config,
     send_notifications,
 )
+from stock_strategies.presentation import tw_now, validate_runtime_env
 from stock_strategies.report import render_daily_report_html, upload_daily_report
 from stock_strategies.market import get_market_state, apply_market_filter
 from stock_strategies.night_session import (
@@ -44,23 +43,11 @@ from stock_strategies.night_session import (
 from stock_strategies.performance import update_performance, summary as perf_summary
 
 
-REQUIRED_ENV = [
-    "FINMIND_TOKEN",
-    "GOOGLE_SHEET_ID",
-    "GOOGLE_CREDS_JSON",
-]
-
-
 def main():
-    missing = [k for k in REQUIRED_ENV if not os.environ.get(k)]
-    if not (has_line_config() or has_telegram_config()):
-        missing.append("LINE_CHANNEL_ACCESS_TOKEN+LINE_USER_ID (or TELEGRAM_*)")
-    if missing:
-        print(f"❌ 缺少環境變數: {missing}", file=sys.stderr)
-        sys.exit(1)
+    validate_runtime_env(has_line_config() or has_telegram_config())
 
     # 1. 讀取 watchlist
-    print(f"[{datetime.now()}] 讀取 watchlist...")
+    print(f"[{tw_now()}] 讀取 watchlist...")
     watchlist = read_watchlist()
     print(f"  → {len(watchlist)} 檔啟用中")
 
@@ -128,7 +115,7 @@ def main():
         stats = None
 
     # 7. 產生完整 HTML 報告並上傳取得連結（失敗或未設定時略過連結，不影響推播）
-    now = datetime.now()
+    now = tw_now()
     report_html = render_daily_report_html(
         results,
         watchlist=watchlist,
@@ -153,21 +140,6 @@ def main():
     send_notifications([summary_msg])
 
     print("✅ 完成")
-
-
-def _format_perf_message(stats: dict) -> str:
-    lines = [
-        "📈 *系統成績單（累積追蹤）*",
-        "",
-        f"已完成追蹤訊號: {stats['count']} 筆",
-        f"T+20 勝率: {stats['winrate_t20']}%",
-        f"T+20 平均報酬: {stats['avg_t20']}%",
-        f"觸及停利 +{int(0.10 * 100)}%: {stats['hit_target']} 次",
-        f"觸及停損 -{int(0.08 * 100)}%: {stats['hit_stop']} 次",
-        "",
-        "_完整紀錄見 Google Sheet『Performance』分頁_",
-    ]
-    return "\n".join(lines)
 
 
 if __name__ == "__main__":
