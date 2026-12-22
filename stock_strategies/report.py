@@ -331,9 +331,13 @@ def _render_sector_rows(signals: list[dict], watchlist: list[dict]) -> str:
 def _render_daily_stock_card(s: dict, badge_cls: str, reason_label: str) -> str:
     c = s.get("components", {})
     t = s.get("trend", {})
-    fund_ok = bool(c.get("fundamental_pass"))
-    fund_text = "通過" if fund_ok else "未達標"
-    fund_cls = "chip-ok" if fund_ok else "chip-bad"
+    if c.get("is_etf"):
+        fund_chip = '<span class="chip">ETF（免基本面）</span>'
+    else:
+        fund_ok = bool(c.get("fundamental_pass"))
+        fund_text = "通過" if fund_ok else "未達標"
+        fund_cls = "chip-ok" if fund_ok else "chip-bad"
+        fund_chip = f'<span class="chip {fund_cls}">基本面 {fund_text}</span>'
 
     trend_html = ""
     if t:
@@ -386,7 +390,7 @@ def _render_daily_stock_card(s: dict, badge_cls: str, reason_label: str) -> str:
         f'    <div><span>建議部位</span><strong>{_esc(s.get("position_size_pct", "—"))}%</strong></div>'
         f'  </div>'
         f'  <div class="metrics-row">'
-        f'    <span class="chip {fund_cls}">基本面 {fund_text}</span>'
+        f'    {fund_chip}'
         f'    <span class="chip">技術分 {_esc(c.get("tech_score", "N/A"))}</span>'
         f'    <span class="chip">勝率 {_esc_winrate(c.get("backtest_winrate"))} ({_esc(c.get("backtest_samples", 0))}次)</span>'
         f'  </div>'

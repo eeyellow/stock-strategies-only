@@ -142,7 +142,7 @@ def _format_stock_detail(s: dict, show_trend: bool = True) -> list[str]:
     t = s.get("trend", {})
     lines = []
     wr = fmt_winrate(c.get("backtest_winrate"))
-    fund = "✅" if c.get("fundamental_pass") else "❌"
+    fund_text = "ETF(免基本面)" if c.get("is_etf") else f"基本面{'✅' if c.get('fundamental_pass') else '❌'}"
 
     lines.append(f"*{s['stock_id']} {s['name']}*  綜合 {s['signal_score']} 分")
     if show_trend and t:
@@ -166,7 +166,7 @@ def _format_stock_detail(s: dict, show_trend: bool = True) -> list[str]:
         f"風報比 1:{s['risk_reward_ratio']} | 建議部位 {s['position_size_pct']}%"
     )
     lines.append(
-        f"基本面{fund} | 技術分 {c.get('tech_score', 'N/A')} | 勝率 {wr} ({c.get('backtest_samples', 0)}次)"
+        f"{fund_text} | 技術分 {c.get('tech_score', 'N/A')} | 勝率 {wr} ({c.get('backtest_samples', 0)}次)"
     )
     if c.get("tech_signals"):
         lines.append(f"觸發: {', '.join(c['tech_signals'])}")
@@ -188,14 +188,16 @@ def _compact_one_liner(s: dict) -> str:
             parts.append("夜盤大跌降級")
         else:
             parts.append(note)
-    elif s.get("action") == "WATCH" and not c.get("fundamental_pass"):
+    elif s.get("action") == "WATCH" and not c.get("is_etf") and not c.get("fundamental_pass"):
         parts.append("基本面未達標")
     elif s.get("action") == "WATCH" and c.get("tech_score", 0) < 50:
         parts.append(f"技術分{c.get('tech_score', 0)}")
     elif s.get("action") == "WATCH" and s.get("signal_score", 0) < 65:
         parts.append(f"分數{s.get('signal_score', 0)}(<65)")
     elif s.get("action") == "BUY":
-        parts.append("三關全過")
+        parts.append("ETF・技術回測達標" if c.get("is_etf") else "三關全過")
+    elif c.get("is_etf"):
+        parts.append("ETF")
 
     parts.append(f"勝率 {fmt_winrate(c.get('backtest_winrate'))}")
     patterns = c.get("volume_patterns") or []

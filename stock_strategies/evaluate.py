@@ -11,9 +11,16 @@ from .volume import detect_patterns, verdict as volume_verdict
 from .loader import merge_params
 
 
+def is_etf(stock_id: str) -> bool:
+    """台股 ETF 代號慣例以 00 開頭（如 0050、00878、00981A、00988A、00631L）。"""
+    sid = str(stock_id).strip().upper()
+    return sid.startswith("00") and len(sid) >= 4
+
+
 def evaluate(stock_id: str, name: str, strategy: dict | None = None) -> Optional[dict]:
     """評估一檔股票。strategy 為策略 dict（含 params），不給就用預設值。"""
     params = merge_params(strategy)
+    etf = is_etf(stock_id)
 
     result = {
         "stock_id": stock_id,
@@ -24,15 +31,20 @@ def evaluate(stock_id: str, name: str, strategy: dict | None = None) -> Optional
     }
 
     try:
-        fund = get_fundamental(stock_id)
-        eps_vals = list(fund["eps"].values())
-        roe_vals = list(fund["roe"].values())
-        fund_pass = (
-            len(eps_vals) >= 2
-            and len(roe_vals) >= 2
-            and min(eps_vals) > params["eps_threshold"]
-            and min(roe_vals) > params["roe_threshold"]
-        )
+        if etf:
+            eps_vals: list[float] = []
+            roe_vals: list[float] = []
+            fund_pass: Optional[bool] = None
+        else:
+            fund = get_fundamental(stock_id)
+            eps_vals = list(fund["eps"].values())
+            roe_vals = list(fund["roe"].values())
+            fund_pass = (
+                len(eps_vals) >= 2
+                and len(roe_vals) >= 2
+                and min(eps_vals) > params["eps_threshold"]
+                and min(roe_vals) > params["roe_threshold"]
+            )
 
         px = get_price_history(stock_id, params["backtest_years"])
         if len(px) < 100:
@@ -55,17 +67,26 @@ def evaluate(stock_id: str, name: str, strategy: dict | None = None) -> Optional
         winrate = bt.get("winrate")
         bt_score = (winrate if winrate is not None else 0.5) * 100
 
-        wf = params["weight_fundamental"]
-        wt = params["weight_technical"]
-        wb = params["weight_backtest"]
-        # 正規化權重
-        wsum = wf + wt + wb
-        if wsum > 0:
-            wf, wt, wb = wf / wsum, wt / wsum, wb / wsum
+        if etf:
+            wf = 0.0
+            wt = params["weight_technical"]
+            wb = params["weight_backtest"]
+            wsum = wt + wb
+            if wsum > 0:
+                wt, wb = wt / wsum, wb / wsum
+            else:
+                wt, wb = 0.5, 0.5
+        else:
+            wf = params["weight_fundamental"]
+            wt = params["weight_technical"]
+            wb = params["weight_backtest"]
+            wsum = wf + wt + wb
+            if wsum > 0:
+                wf, wt, wb = wf / wsum, wt / wsum, wb / wsum
 
         signal_score = round(wf * fund_score + wt * tech_score + wb * bt_score, 1)
 
-        fund_gate = (not params["fundamental_pass_required"]) or fund_pass
+        fund_gate = etf or (not params["fundamental_pass_required"]) or bool(fund_pass)
         if (
             signal_score >= params["min_total_score_for_buy"]
             and fund_gate
@@ -89,7 +110,7 @@ def evaluate(stock_id: str, name: str, strategy: dict | None = None) -> Optional
 
         if bt.get("samples", 0) < 8:
             result["risk_notes"].append(f"回測樣本僅 {bt.get('samples', 0)} 次，統計弱")
-        if not fund_pass:
+        if not etf and not fund_pass:
             result["risk_notes"].append("基本面未過門檻")
         if winrate is not None and winrate < 0.5:
             result["risk_notes"].append(f"歷史勝率 {winrate*100:.0f}% 低於五成")
@@ -113,6 +134,7 @@ def evaluate(stock_id: str, name: str, strategy: dict | None = None) -> Optional
             "action": action,
             "signal_score": signal_score,
             "components": {
+                "is_etf": etf,
                 "fundamental_pass": fund_pass,
                 "eps_min": min(eps_vals) if eps_vals else None,
                 "roe_min": min(roe_vals) if roe_vals else None,

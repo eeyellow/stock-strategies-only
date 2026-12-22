@@ -97,14 +97,14 @@ def explain_action_reason(s: dict) -> str:
     for note in s.get("risk_notes", []):
         if "自動降為 WATCH" in note:
             reasons.append(note)
-    if not c.get("fundamental_pass"):
+    if not c.get("is_etf") and not c.get("fundamental_pass"):
         reasons.append("基本面未達標(EPS>5,ROE>15)")
     if c.get("tech_score", 0) < 50:
         reasons.append(f"技術分僅{c.get('tech_score', 0)}(<50)")
     if s.get("signal_score", 0) < 65:
         reasons.append(f"綜合分{s.get('signal_score', 0)}(<65)")
     if not reasons:
-        return "所有條件皆達標"
+        return "技術與回測條件皆達標（ETF 免基本面）" if c.get("is_etf") else "所有條件皆達標"
     return " / ".join(reasons)
 
 
