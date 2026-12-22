@@ -1,0 +1,222 @@
+from types import SimpleNamespace
+
+from stock_strategies import notify, report
+
+
+def _sample_signals():
+    return [
+        {
+            "stock_id": "2330",
+            "name": "台積電",
+            "action": "WATCH",
+            "signal_score": 77.8,
+            "entry_price": 2195.0,
+            "stop_loss_price": 2019.4,
+            "target_price": 2414.5,
+            "risk_reward_ratio": 1.25,
+            "position_size_pct": 20.0,
+            "risk_notes": ["大盤跌破月線，自動降為 WATCH"],
+            "trend": {
+                "chg_5d": 7.1,
+                "chg_20d": 8.1,
+                "pct_from_high": -15,
+                "above_ma20": True,
+                "above_ma60": False,
+                "vol_ratio": 1.0,
+            },
+            "components": {
+                "fundamental_pass": True,
+                "tech_score": 62,
+                "tech_signals": ["KD黃金交叉", "MACD多頭"],
+                "backtest_winrate": 0.73,
+                "backtest_samples": 211,
+                "volume_patterns": [],
+                "volume_details": {},
+                "volume_verdict": "",
+            },
+        },
+        {
+            "stock_id": "00981A",
+            "name": "主動統一台股增長",
+            "action": "WATCH",
+            "signal_score": 64.4,
+            "entry_price": 21.16,
+            "stop_loss_price": 19.47,
+            "target_price": 23.28,
+            "risk_reward_ratio": 1.25,
+            "position_size_pct": 20.0,
+            "risk_notes": ["基本面未過門檻"],
+            "trend": {
+                "chg_5d": 5.9,
+                "chg_20d": 5.6,
+                "pct_from_high": -36,
+                "above_ma20": False,
+                "above_ma60": False,
+                "vol_ratio": 0.5,
+            },
+            "components": {
+                "fundamental_pass": False,
+                "tech_score": 73,
+                "tech_signals": ["KD黃金交叉", "MACD多頭"],
+                "backtest_winrate": 0.76,
+                "backtest_samples": 93,
+                "volume_patterns": ["縮量柱", "低量柱"],
+                "volume_details": {"縮量柱": "連續 3 日量能遞減", "低量柱": "拋壓耗盡"},
+                "volume_verdict": "底部極限縮量",
+            },
+        },
+        {
+            "stock_id": "2855",
+            "name": "統一證",
+            "action": "WATCH",
+            "signal_score": 53.9,
+            "entry_price": 48.85,
+            "stop_loss_price": 44.94,
+            "target_price": 53.74,
+            "risk_reward_ratio": 1.25,
+            "position_size_pct": 20.0,
+            "risk_notes": ["基本面未過門檻"],
+            "trend": {"chg_5d": 4.3, "chg_20d": 13.6, "pct_from_high": -19, "above_ma20": True, "above_ma60": True, "vol_ratio": 1.0},
+            "components": {"fundamental_pass": False, "tech_score": 62, "backtest_winrate": 0.58, "backtest_samples": 175},
+        },
+        {
+            "stock_id": "00988A",
+            "name": "主動統一全球創新",
+            "action": "WATCH",
+            "signal_score": 51.6,
+            "entry_price": 13.72,
+            "stop_loss_price": 12.62,
+            "target_price": 15.09,
+            "risk_reward_ratio": 1.25,
+            "position_size_pct": 20.0,
+            "risk_notes": ["基本面未過門檻"],
+            "trend": {"chg_5d": 12.1, "chg_20d": 16.8, "pct_from_high": -42, "above_ma20": True, "above_ma60": False, "vol_ratio": 0.7},
+            "components": {"fundamental_pass": False, "tech_score": 70, "backtest_winrate": 0.0, "backtest_samples": 58},
+        },
+        {
+            "stock_id": "1528",
+            "name": "恩德",
+            "action": "WATCH",
+            "signal_score": 51.5,
+            "entry_price": 19.9,
+            "stop_loss_price": 18.31,
+            "target_price": 21.89,
+            "risk_reward_ratio": 1.25,
+            "position_size_pct": 20.0,
+            "risk_notes": ["基本面未過門檻"],
+            "trend": {"chg_5d": 6.4, "chg_20d": 4.2, "pct_from_high": -42, "above_ma20": False, "above_ma60": False, "vol_ratio": 1.0},
+            "components": {"fundamental_pass": False, "tech_score": 60, "backtest_winrate": None, "backtest_samples": 0},
+        },
+    ]
+
+
+def test_explain_why_reports_market_downgrade():
+    tsmc = _sample_signals()[0]
+    assert notify._explain_why(tsmc) == "大盤跌破月線，自動降為 WATCH"
+    assert report.explain_action_reason(tsmc) == "大盤跌破月線，自動降為 WATCH"
+
+
+def test_explain_why_reports_night_downgrade():
+    stock = {
+        "signal_score": 72.0,
+        "risk_notes": ["昨晚夜盤大跌 -2.1%，自動降為 WATCH"],
+        "components": {"fundamental_pass": True, "tech_score": 70},
+    }
+    assert notify._explain_why(stock) == "昨晚夜盤大跌 -2.1%，自動降為 WATCH"
+
+
+def test_format_daily_summary_is_concise_and_includes_link():
+    msg = notify.format_daily_summary(
+        _sample_signals(),
+        market={"note": "🔴 加權 38667 跌破 20 日線 (-0.9%)，BUY 全數降為 WATCH"},
+        night_note="⚪ 昨晚夜盤 -0.03%（平盤・中性），方向中性",
+        report_url="https://stock-cron-trigger.eeyellow.workers.dev/r/2026-12-22",
+        report_date="2026/12/22",
+    )
+    assert "每日選股摘要* 2026/12/22" in msg
+    assert "BUY 0・WATCH 5・SKIP 0" in msg
+    assert "2330 台積電" in msg
+    assert "00981A 主動統一台股增長" in msg
+    assert "2855 統一證" in msg
+    # WATCH 第 4、5 檔只出現在完整報告裡
+    assert "00988A" not in msg
+    assert "1528" not in msg
+    assert "大盤跌破月線降級" in msg
+    assert "縮量柱+低量柱" in msg
+    assert "https://stock-cron-trigger.eeyellow.workers.dev/r/2026-12-22" in msg
+
+
+def test_format_daily_summary_handles_zero_and_missing_winrate():
+    signals = [s for s in _sample_signals() if s["stock_id"] in ("00988A", "1528")]
+    msg = notify.format_daily_summary(signals, report_url=None)
+    assert "勝率 0%" in msg
+    assert "勝率 N/A" in msg
+    assert "完整報告" not in msg
+
+
+def test_render_daily_report_html_contains_details_and_escapes_html():
+    signals = _sample_signals()
+    signals[0]["name"] = "台積電<script>alert(1)</script>"
+    watchlist = [{"stock_id": "2330", "category": "AI"}, {"stock_id": "00981A", "category": "ETF"}]
+    perf = {"count": 6, "winrate_t20": 66.7, "avg_t20": 4.2, "hit_target": 3, "hit_stop": 1}
+
+    doc = report.render_daily_report_html(
+        signals,
+        watchlist=watchlist,
+        market={"note": "🔴 加權 38667 跌破 20 日線 (-0.9%)，BUY 全數降為 WATCH"},
+        night_note="⚪ 昨晚夜盤 -0.03%（平盤・中性），方向中性",
+        perf_stats=perf,
+        report_date="2026/12/22",
+    )
+    assert "<script>alert(1)</script>" not in doc
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in doc
+    assert "大盤跌破月線，自動降為 WATCH" in doc
+    assert "量價深度解析" in doc
+    assert "類股強弱排名" in doc
+    assert "系統成績單" in doc
+    assert "00988A" in doc
+    assert "1528" in doc
+    assert "勝率 0%" in doc
+    assert "勝率 N/A" in doc
+
+
+def test_upload_daily_report_skips_when_unconfigured(monkeypatch):
+    monkeypatch.delenv("REPORT_WORKER_URL", raising=False)
+    monkeypatch.delenv("REPORT_UPLOAD_TOKEN", raising=False)
+    assert report.upload_daily_report("<html></html>", "2026-12-22") is None
+
+
+def test_upload_daily_report_sends_put_and_returns_url(monkeypatch):
+    captured = {}
+
+    def fake_put(url, headers=None, json=None, timeout=None):
+        captured["url"] = url
+        captured["headers"] = headers
+        captured["json"] = json
+        return SimpleNamespace(
+            ok=True,
+            status_code=200,
+            text="{}",
+            json=lambda: {"ok": True, "url": "https://example.workers.dev/r/2026-12-22"},
+        )
+
+    monkeypatch.setenv("REPORT_WORKER_URL", "https://example.workers.dev/")
+    monkeypatch.setenv("REPORT_UPLOAD_TOKEN", "secret-tok")
+    monkeypatch.setattr(report.requests, "put", fake_put)
+
+    url = report.upload_daily_report("<h1>Hi</h1>", "2026-12-22")
+    assert url == "https://example.workers.dev/r/2026-12-22"
+    assert captured["url"] == "https://example.workers.dev/api/reports"
+    assert captured["headers"]["Authorization"] == "Bearer secret-tok"
+    assert captured["json"] == {"date": "2026-12-22", "html": "<h1>Hi</h1>"}
+
+
+def test_upload_daily_report_returns_none_on_http_error(monkeypatch):
+    def fake_put(*args, **kwargs):
+        return SimpleNamespace(ok=False, status_code=401, text="Unauthorized")
+
+    monkeypatch.setenv("REPORT_WORKER_URL", "https://example.workers.dev")
+    monkeypatch.setenv("REPORT_UPLOAD_TOKEN", "bad")
+    monkeypatch.setattr(report.requests, "put", fake_put)
+
+    assert report.upload_daily_report("<h1>Hi</h1>", "2026-12-22") is None

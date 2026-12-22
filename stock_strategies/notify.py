@@ -168,9 +168,12 @@ def _format_stock_detail(s: dict, show_trend: bool = True) -> list[str]:
 
 
 def _explain_why(s: dict) -> str:
-    """解釋為什麼是 BUY / WATCH / SKIP"""
+    """解釋為什麼是 BUY / WATCH / SKIP，優先呈現大盤／夜盤降級原因。"""
     c = s.get("components", {})
     reasons = []
+    for note in s.get("risk_notes", []):
+        if "自動降為 WATCH" in note:
+            reasons.append(note)
     if not c.get("fundamental_pass"):
         reasons.append("基本面未達標(EPS>5,ROE>15)")
     if c.get("tech_score", 0) < 50:
@@ -180,6 +183,107 @@ def _explain_why(s: dict) -> str:
     if not reasons:
         return "所有條件皆達標"
     return " / ".join(reasons)
+
+
+def _fmt_num(value) -> str:
+    if value is None or value == "":
+        return "—"
+    try:
+        return f"{float(value):g}"
+    except (TypeError, ValueError):
+        return str(value)
+
+
+def _compact_one_liner(s: dict) -> str:
+    """組合單檔股票的一句摘要（原因/降級 + 勝率 + 量價重點）。"""
+    c = s.get("components", {})
+    parts = []
+    downgrade_notes = [n for n in s.get("risk_notes", []) if "自動降為 WATCH" in n]
+    if downgrade_notes:
+        note = downgrade_notes[0]
+        if "大盤跌破月線" in note:
+            parts.append("大盤跌破月線降級")
+        elif "昨晚夜盤大跌" in note:
+            parts.append("夜盤大跌降級")
+        else:
+            parts.append(note)
+    elif s.get("action") == "WATCH" and not c.get("fundamental_pass"):
+        parts.append("基本面未達標")
+    elif s.get("action") == "WATCH" and c.get("tech_score", 0) < 50:
+        parts.append(f"技術分{c.get('tech_score', 0)}")
+    elif s.get("action") == "WATCH" and s.get("signal_score", 0) < 65:
+        parts.append(f"分數{s.get('signal_score', 0)}(<65)")
+    elif s.get("action") == "BUY":
+        parts.append("三關全過")
+
+    wr = f"{c['backtest_winrate']*100:.0f}%" if c.get("backtest_winrate") is not None else "N/A"
+    parts.append(f"勝率 {wr}")
+
+    patterns = c.get("volume_patterns") or []
+    if patterns:
+        parts.append("+".join(patterns[:2]))
+    return "｜".join(parts)
+
+
+def format_daily_summary(
+    signals: list[dict],
+    market: dict | None = None,
+    night_note: str | None = None,
+    report_url: str | None = None,
+    report_date: str | None = None,
+) -> str:
+    """產生單則精簡版 14:30 每日選股摘要（附完整 HTML 報告連結）。"""
+    buys = [s for s in signals if s.get("action") == "BUY"]
+    watches = [s for s in signals if s.get("action") == "WATCH"]
+    skips = [s for s in signals if s.get("action") in ("SKIP", "ERROR")]
+    today = report_date or datetime.now().strftime("%Y/%m/%d")
+
+    lines = [
+        f"📊 *每日選股摘要* {today}",
+        f"掃描 {len(signals)} 檔｜BUY {len(buys)}・WATCH {len(watches)}・SKIP {len(skips)}",
+        "",
+    ]
+
+    if market and market.get("note"):
+        lines.append(f"🎯 {market['note']}")
+    if night_note:
+        lines.append(f"🌙 {night_note}")
+    if (market and market.get("note")) or night_note:
+        lines.append("")
+
+    if buys:
+        lines.append(f"🟢 *BUY ({len(buys)})*")
+        for s in buys:
+            lines.append(f"• *{s['stock_id']} {s['name']}* ({s['signal_score']}分)")
+            lines.append(
+                f"  參考 {_fmt_num(s.get('entry_price'))} → "
+                f"損 {_fmt_num(s.get('stop_loss_price'))} / 標 {_fmt_num(s.get('target_price'))}"
+            )
+            lines.append(f"  {_compact_one_liner(s)}")
+    else:
+        lines.append("🟢 *BUY*：無符合全部條件的標的")
+
+    lines.append("")
+
+    if watches:
+        top_watches = watches[:3]
+        lines.append(f"🟡 *WATCH TOP {len(top_watches)}*（共 {len(watches)} 檔）")
+        for s in top_watches:
+            lines.append(f"• *{s['stock_id']} {s['name']}* ({s['signal_score']}分)")
+            lines.append(
+                f"  參考 {_fmt_num(s.get('entry_price'))} → "
+                f"損 {_fmt_num(s.get('stop_loss_price'))} / 標 {_fmt_num(s.get('target_price'))}"
+            )
+            lines.append(f"  {_compact_one_liner(s)}")
+    else:
+        lines.append("🟡 *WATCH*：無")
+
+    if report_url:
+        lines.append("")
+        lines.append("📄 完整報告（類股排名／操作建議／量價解析）：")
+        lines.append(report_url)
+
+    return "\n".join(lines)
 
 
 def _sector_summary(signals: list[dict], watchlist: list[dict]) -> list[str]:

@@ -30,4 +30,6 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           GOOGLE_SHEET_ID: ${{ secrets.GOOGLE_SHEET_ID }}
           GOOGLE_CREDS_JSON: ${{ secrets.GOOGLE_CREDS_JSON }}
+          REPORT_WORKER_URL: ${{ secrets.REPORT_WORKER_URL }}
+          REPORT_UPLOAD_TOKEN: ${{ secrets.REPORT_UPLOAD_TOKEN }}
         run: uv run python main.py

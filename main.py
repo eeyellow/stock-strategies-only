@@ -29,11 +29,12 @@ from stock_strategies.sheet import (
 )
 from stock_strategies.evaluate import evaluate
 from stock_strategies.notify import (
-    format_messages,
+    format_daily_summary,
     has_line_config,
     has_telegram_config,
     send_notifications,
 )
+from stock_strategies.report import render_daily_report_html, upload_daily_report
 from stock_strategies.market import get_market_state, apply_market_filter
 from stock_strategies.night_session import (
     get_night_session,
@@ -126,15 +127,30 @@ def main():
         print(f"⚠️ Performance 追蹤失敗: {e}", file=sys.stderr)
         stats = None
 
-    # 7. 發送推播（LINE / Telegram）
+    # 7. 產生完整 HTML 報告並上傳取得連結（失敗或未設定時略過連結，不影響推播）
+    now = datetime.now()
+    report_html = render_daily_report_html(
+        results,
+        watchlist=watchlist,
+        market=market,
+        night_note=night_note,
+        perf_stats=stats,
+        report_date=now.strftime("%Y/%m/%d"),
+    )
+    report_url = upload_daily_report(report_html, date_str=now.strftime("%Y-%m-%d"))
+    if report_url:
+        print(f"  → 完整報告已上傳: {report_url}")
+
+    # 8. 發送單則精簡推播（LINE / Telegram）
     print("發送推播通知...")
-    messages = format_messages(results, watchlist, market=market, night_note=night_note)
-
-    # 8. 若有累積的成績單，額外附上一則摘要
-    if stats and stats["count"] >= 5:
-        messages.append(_format_perf_message(stats))
-
-    send_notifications(messages)
+    summary_msg = format_daily_summary(
+        results,
+        market=market,
+        night_note=night_note,
+        report_url=report_url,
+        report_date=now.strftime("%Y/%m/%d"),
+    )
+    send_notifications([summary_msg])
 
     print("✅ 完成")
 
