@@ -193,3 +193,34 @@ def write_performance(records: list[dict]):
 
     rows = [[r.get(h, "") for h in PERFORMANCE_HEADERS] for r in records]
     ws.append_rows(rows)
+
+
+HOLDINGS_HEADERS = [
+    "stock_id", "name", "entry_date", "entry_price", "shares",
+    "stop_loss_pct", "target_pct", "max_hold_days", "status", "note",
+]
+
+_CLOSED_STATUSES = {"CLOSED", "CLOSE", "SOLD", "SELL", "FALSE", "0", "NO", "已賣出", "已出場"}
+
+
+def read_holdings() -> list[dict]:
+    """讀取 Holdings 分頁中持有中的真實部位（若分頁不存在則自動建立表頭）。"""
+    sh = get_gsheet()
+    try:
+        ws = sh.worksheet("Holdings")
+    except gspread.WorksheetNotFound:
+        ws = sh.add_worksheet(title="Holdings", rows=500, cols=len(HOLDINGS_HEADERS))
+        ws.append_row(HOLDINGS_HEADERS)
+        return []
+
+    rows = ws.get_all_records()
+    open_holdings = []
+    for r in rows:
+        sid = str(r.get("stock_id", "")).strip()
+        if not sid:
+            continue
+        status = str(r.get("status", "")).strip().upper()
+        if status in _CLOSED_STATUSES:
+            continue
+        open_holdings.append(r)
+    return open_holdings

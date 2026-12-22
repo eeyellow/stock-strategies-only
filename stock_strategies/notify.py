@@ -213,12 +213,41 @@ def _format_summary_stock_lines(s: dict) -> list[str]:
     ]
 
 
+def _format_holdings_summary_lines(holdings: list[dict]) -> list[str]:
+    """產生單則精簡推播內的『持股監控』區塊。"""
+    if not holdings:
+        return []
+    sell_items = [h for h in holdings if h.get("action") == "SELL"]
+    warn_items = [h for h in holdings if h.get("action") == "WARN"]
+    hold_count = sum(1 for h in holdings if h.get("action") == "HOLD")
+
+    if not sell_items and not warn_items:
+        return [f"💼 *持股監控*（共 {len(holdings)} 檔）：全數續抱（{hold_count} 檔）"]
+
+    lines = [
+        f"💼 *持股監控*（{len(holdings)} 檔｜出場 {len(sell_items)}・警示 {len(warn_items)}・續抱 {hold_count}）"
+    ]
+    for h in (sell_items + warn_items)[:5]:
+        act = h.get("action")
+        label = "出場" if act == "SELL" else "警示"
+        icon = "🔴" if act == "SELL" else "🟠"
+        ret = h.get("ret_pct")
+        ret_str = f" {ret:+.1f}%" if ret is not None else ""
+        pnl = h.get("pnl_amount")
+        pnl_str = f" ({pnl:+,.0f})" if pnl is not None else ""
+        reason = "／".join(h.get("reasons", [])[:2]) or "—"
+        name = f" {h['name']}" if h.get("name") else ""
+        lines.append(f"{icon} *{h['stock_id']}{name}*{ret_str}{pnl_str} → {label}：{reason}")
+    return lines
+
+
 def format_daily_summary(
     signals: list[dict],
     market: dict | None = None,
     night_note: str | None = None,
     report_url: str | None = None,
     report_date: str | None = None,
+    holdings: list[dict] | None = None,
 ) -> str:
     """產生單則精簡版 14:30 每日選股摘要（附完整 HTML 報告連結）。"""
     buys, watches, skips = group_signals_by_action(signals)
@@ -235,6 +264,11 @@ def format_daily_summary(
     if night_note:
         lines.append(f"🌙 {night_note}")
     if (market and market.get("note")) or night_note:
+        lines.append("")
+
+    holding_lines = _format_holdings_summary_lines(holdings or [])
+    if holding_lines:
+        lines.extend(holding_lines)
         lines.append("")
 
     if buys:

@@ -21,11 +21,13 @@ except ImportError:
 
 from stock_strategies.sheet import (
     read_watchlist,
+    read_holdings,
     append_signals,
     read_performance,
     write_performance,
 )
 from stock_strategies.evaluate import evaluate
+from stock_strategies.holdings import evaluate_holdings, holdings_summary
 from stock_strategies.notify import (
     format_daily_summary,
     has_line_config,
@@ -114,6 +116,23 @@ def main():
         print(f"⚠️ Performance 追蹤失敗: {e}", file=sys.stderr)
         stats = None
 
+    # 6b. 檢查 Holdings 真實持股出場條件（分頁不存在時自動建立表頭）
+    print("檢查 Holdings 持股監控...")
+    holding_results = []
+    try:
+        open_holdings = read_holdings()
+        if open_holdings:
+            holding_results = evaluate_holdings(open_holdings)
+            h_stats = holdings_summary(holding_results)
+            print(
+                f"  → 持有 {h_stats['total']} 檔 | "
+                f"出場 {h_stats['sell']} | 警示 {h_stats['warn']} | 續抱 {h_stats['hold']}"
+            )
+        else:
+            print("  → 目前無持有中部位")
+    except Exception as e:
+        print(f"⚠️ Holdings 檢查失敗: {e}", file=sys.stderr)
+
     # 7. 產生完整 HTML 報告並上傳取得連結（失敗或未設定時略過連結，不影響推播）
     now = tw_now()
     report_html = render_daily_report_html(
@@ -123,6 +142,7 @@ def main():
         night_note=night_note,
         perf_stats=stats,
         report_date=now.strftime("%Y/%m/%d"),
+        holdings=holding_results,
     )
     report_url = upload_daily_report(report_html, date_str=now.strftime("%Y-%m-%d"))
     if report_url:
@@ -136,6 +156,7 @@ def main():
         night_note=night_note,
         report_url=report_url,
         report_date=now.strftime("%Y/%m/%d"),
+        holdings=holding_results,
     )
     send_notifications([summary_msg])
 

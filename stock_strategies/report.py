@@ -147,6 +147,8 @@ _REPORT_CSS = """
   .stock-card:last-of-type { margin-bottom: 0; }
   .stock-card.buy { border-left: 4px solid var(--buy); }
   .stock-card.watch { border-left: 4px solid var(--watch); }
+  .stock-card.sell { border-left: 4px solid var(--danger); }
+  .stock-card.hold { border-left: 4px solid var(--accent); }
   .card-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 10px; }
   .action-pill {
     display: inline-block;
@@ -159,6 +161,8 @@ _REPORT_CSS = """
   }
   .action-pill.buy { background: var(--buy-bg); color: var(--buy); }
   .action-pill.watch { background: var(--watch-bg); color: var(--watch); }
+  .action-pill.sell { background: var(--danger-bg); color: var(--danger); }
+  .action-pill.hold { background: var(--surface); color: var(--accent); border: 1px solid var(--border); }
   .score-box { text-align: right; white-space: nowrap; }
   .score-num { font-size: 22px; font-weight: 800; }
   .score-lbl { font-size: 12px; color: var(--muted); margin-left: 2px; }
@@ -485,6 +489,91 @@ def _render_perf_section(stats: dict | None) -> str:
     )
 
 
+def _render_holdings_section(holdings: list[dict] | None) -> str:
+    if not holdings:
+        return ""
+    sell_count = sum(1 for h in holdings if h.get("action") == "SELL")
+    warn_count = sum(1 for h in holdings if h.get("action") == "WARN")
+    hold_count = sum(1 for h in holdings if h.get("action") == "HOLD")
+    pnls = [h["pnl_amount"] for h in holdings if h.get("pnl_amount") is not None]
+    total_pnl_html = ""
+    if pnls:
+        total_pnl = sum(pnls)
+        total_pnl_html = (
+            f'<p class="muted summary-line">預估總未實現損益：'
+            f'<strong class="{_pct_class(total_pnl)}">{total_pnl:+,.0f} 元</strong></p>'
+        )
+
+    cards = []
+    for h in holdings:
+        act = str(h.get("action", "HOLD")).upper()
+        cls_map = {"SELL": "sell", "WARN": "watch", "HOLD": "hold", "ERROR": "sell"}
+        label_map = {"SELL": "SELL 出場", "WARN": "WARN 警示", "HOLD": "HOLD 續抱", "ERROR": "ERROR"}
+        badge_cls = cls_map.get(act, "hold")
+        label = label_map.get(act, act)
+        ret = h.get("ret_pct")
+        ret_html = (
+            f'<div class="score-box"><span class="score-num {_pct_class(ret)}">{ret:+.1f}%</span></div>'
+            if ret is not None else '<div class="score-box"><span class="score-lbl">—</span></div>'
+        )
+        pnl = h.get("pnl_amount")
+        pnl_cell = (
+            f'<div><span>未實現損益</span><strong class="{_pct_class(pnl)}">{pnl:+,.0f}</strong></div>'
+            if pnl is not None else ""
+        )
+        plan_html = ""
+        if h.get("close") is not None:
+            plan_html = (
+                f'<div class="plan-box">'
+                f'  <div><span>進場均價</span><strong>{_esc_price(h.get("entry_price"))}</strong></div>'
+                f'  <div><span>目前收盤</span><strong>{_esc_price(h.get("close"))}</strong></div>'
+                f'  <div><span>停損 (-{_esc_price(h.get("stop_loss_pct"))}%)</span><strong class="down">{_esc_price(h.get("stop_loss_price"))}</strong></div>'
+                f'  <div><span>停利 (+{_esc_price(h.get("target_pct"))}%)</span><strong class="up">{_esc_price(h.get("target_price"))}</strong></div>'
+                f'  <div><span>持有天數</span><strong>{_esc(h.get("hold_days", 0))} / {_esc(h.get("max_hold_days", 20))} 日</strong></div>'
+                f'  {pnl_cell}'
+                f'</div>'
+            )
+        reason_items = list(h.get("reasons", [])) + list(h.get("warnings", []))
+        reasons_html = (
+            '<ul class="risk-list">' + "".join(f"<li>{_esc(x)}</li>" for x in reason_items) + "</ul>"
+            if reason_items else ""
+        )
+        meta_parts = []
+        if h.get("entry_date"):
+            meta_parts.append(f"進場日 {h['entry_date']}")
+        if h.get("period_high") is not None:
+            meta_parts.append(f"期間高點 {fmt_price(h['period_high'])}（回撤 {h.get('drawdown_pct', 0):+.1f}%）")
+        if h.get("note"):
+            meta_parts.append(str(h["note"]))
+        meta_html = f'<div class="reason-line muted">{_esc(" ｜ ".join(meta_parts))}</div>' if meta_parts else ""
+        cards.append(
+            f'<article class="stock-card {badge_cls}">'
+            f'  <div class="card-top">'
+            f'    <div><span class="action-pill {badge_cls}">{_esc(label)}</span>'
+            f'      <h3>{_esc(h.get("stock_id", ""))} {_esc(h.get("name", ""))}</h3></div>'
+            f'    {ret_html}'
+            f'  </div>'
+            f'  {plan_html}'
+            f'  {reasons_html}'
+            f'  {meta_html}'
+            f'</article>'
+        )
+
+    return (
+        '<section class="panel">'
+        f'  <h2>💼 持股監控（{len(holdings)} 檔）</h2>'
+        f'  <div class="stat-grid" style="margin-bottom:10px">'
+        f'    <div class="stat-card"><span>持有中</span><strong>{len(holdings)}</strong></div>'
+        f'    <div class="stat-card"><span>建議出場</span><strong class="down">{sell_count}</strong></div>'
+        f'    <div class="stat-card s-watch"><span>警示</span><strong>{warn_count}</strong></div>'
+        f'    <div class="stat-card"><span>續抱</span><strong>{hold_count}</strong></div>'
+        f'  </div>'
+        f'  {total_pnl_html}'
+        + "\n".join(cards)
+        + '</section>'
+    )
+
+
 def render_daily_report_html(
     signals: list[dict],
     watchlist: list[dict] | None = None,
@@ -492,6 +581,7 @@ def render_daily_report_html(
     night_note: str | None = None,
     perf_stats: dict | None = None,
     report_date: str | None = None,
+    holdings: list[dict] | None = None,
 ) -> str:
     """產生手機友善的自包含每日選股完整報告 HTML。"""
     today_display = report_date or tw_now().strftime("%Y/%m/%d")
@@ -560,6 +650,8 @@ def render_daily_report_html(
     {market_html}
     {night_html}
   </section>
+
+  {_render_holdings_section(holdings)}
 
   {sector_section}
 
