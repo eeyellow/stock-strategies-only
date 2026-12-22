@@ -1,14 +1,54 @@
-from datetime import datetime
+import os
+from datetime import datetime, timedelta
 from typing import Optional
 
 import pandas as pd
 
 from .config import CONFIG
 from .data import get_fundamental, get_price_history
+from .datasources import get_month_revenue, get_valuation
 from .indicators import add_indicators, tech_score_at
 from .backtest import backtest
 from .volume import detect_patterns, verdict as volume_verdict
 from .loader import merge_params
+
+
+def _fetch_supplementary_metrics(stock_id: str) -> dict:
+    """抓取補充用基本面／估值快照（PE/PB/殖利率與最新月營收 YoY），不影響評分公式。
+
+    未設定 FINMIND_TOKEN（如離線單元測試）或 API 異常時安全回傳空 dict。
+    """
+    if not os.environ.get("FINMIND_TOKEN"):
+        return {}
+    metrics: dict = {}
+    today = datetime.now()
+    try:
+        val_start = (today - timedelta(days=90)).strftime("%Y-%m-%d")
+        val_df = get_valuation(stock_id, val_start)
+        if not val_df.empty:
+            last = val_df.iloc[-1]
+            if pd.notna(last.get("per")):
+                metrics["pe"] = round(float(last["per"]), 2)
+            if pd.notna(last.get("pbr")):
+                metrics["pb"] = round(float(last["pbr"]), 2)
+            if pd.notna(last.get("dividend_yield")):
+                metrics["dividend_yield"] = round(float(last["dividend_yield"]), 2)
+    except Exception:
+        pass
+
+    try:
+        rev_start = (today - timedelta(days=540)).strftime("%Y-%m-%d")
+        rev_df = get_month_revenue(stock_id, rev_start)
+        if not rev_df.empty:
+            last = rev_df.iloc[-1]
+            if pd.notna(last.get("yoy")):
+                metrics["revenue_yoy"] = round(float(last["yoy"]) * 100, 1)
+                metrics["revenue_period"] = (
+                    f"{int(last['revenue_year'])}/{int(last['revenue_month']):02d}"
+                )
+    except Exception:
+        pass
+    return metrics
 
 
 def is_etf(stock_id: str) -> bool:
@@ -32,6 +72,21 @@ def evaluate(stock_id: str, name: str, strategy: dict | None = None) -> Optional
         "target_pct": round(params["target_return"] * 100, 1),
         "hold_days": int(params["hold_days"]),
         "market_filter_enabled": bool(params.get("market_filter_enabled", True)),
+        "market_filter_ma_period": int(params.get("market_filter_ma_period", 20)),
+        "strategy_params": {
+            "eps_threshold": params["eps_threshold"],
+            "roe_threshold": params["roe_threshold"],
+            "backtest_years": int(params["backtest_years"]),
+            "hold_days": int(params["hold_days"]),
+            "stop_loss_pct": round(params["stop_loss"] * 100, 1),
+            "target_pct": round(params["target_return"] * 100, 1),
+            "min_total_score_for_buy": params["min_total_score_for_buy"],
+            "weight_fundamental": params["weight_fundamental"],
+            "weight_technical": params["weight_technical"],
+            "weight_backtest": params["weight_backtest"],
+            "market_filter_enabled": bool(params.get("market_filter_enabled", True)),
+            "market_filter_ma_period": int(params.get("market_filter_ma_period", 20)),
+        },
         "risk_notes": [],
     }
 
@@ -135,6 +190,8 @@ def evaluate(stock_id: str, name: str, strategy: dict | None = None) -> Optional
         above_ma20 = latest["close"] > latest["ma20"] if pd.notna(latest["ma20"]) else False
         above_ma60 = latest["close"] > latest["ma60"] if pd.notna(latest["ma60"]) else False
 
+        supplementary = {} if etf else _fetch_supplementary_metrics(stock_id)
+
         result.update({
             "action": action,
             "signal_score": signal_score,
@@ -143,6 +200,7 @@ def evaluate(stock_id: str, name: str, strategy: dict | None = None) -> Optional
                 "fundamental_pass": fund_pass,
                 "eps_min": min(eps_vals) if eps_vals else None,
                 "roe_min": min(roe_vals) if roe_vals else None,
+                **supplementary,
                 "tech_score": tech_score,
                 "tech_signals": ts["signals"],
                 "backtest_winrate": winrate,

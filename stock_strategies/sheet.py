@@ -96,6 +96,13 @@ PERFORMANCE_HEADER_MAP: dict[str, str] = {
     "hit_target": "觸及停利",
     "hit_stop": "觸及停損",
     "status": "追蹤狀態",
+    "strategy_name": "採用策略",
+    "target_pct": "停利%",
+    "stop_loss_pct": "停損%",
+    "hold_days": "持有交易日",
+    "exit_date": "到期日期",
+    "exit_close": "到期收盤",
+    "exit_ret": "到期報酬%",
 }
 
 HOLDINGS_HEADER_MAP: dict[str, str] = {

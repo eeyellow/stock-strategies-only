@@ -65,26 +65,45 @@ def main():
     night_note = night_filter_note(night)
     print(f"  → {night_note}")
 
-    # 2c. 載入策略庫（供觀察清單逐檔指定採用策略）
+    # 2c. 載入策略庫（供觀察清單逐檔指定採用策略，並預先計算所有需要的均線大盤濾鏡）
     valid_strategies = [s for s in list_strategies() if "error" not in s and "params" in s]
     strat_by_id = {s["id"]: s for s in valid_strategies}
     strat_by_name = {s["name"]: s for s in valid_strategies}
     default_strategy = strat_by_id.get("default")
     print(f"已載入 {len(valid_strategies)} 組策略")
 
+    strategy_by_stock_id: dict[str, dict | None] = {}
+    required_ma_periods: set[int] = {20}
+    for row in watchlist:
+        sid = str(row["stock_id"])
+        raw_strategy = str(row.get("strategy", "") or "").strip()
+        selected = (
+            strat_by_name.get(raw_strategy)
+            or strat_by_id.get(raw_strategy)
+            or default_strategy
+        )
+        if raw_strategy and selected is default_strategy and raw_strategy not in ("default", (default_strategy or {}).get("name")):
+            print(f"  ⚠️ {sid} 找不到策略「{raw_strategy}」，改用預設策略", file=sys.stderr)
+        strategy_by_stock_id[sid] = selected
+        if selected and selected.get("params", {}).get("market_filter_enabled", True):
+            required_ma_periods.add(int(selected["params"].get("market_filter_ma_period") or 20))
+
+    market_states: dict[int, dict] = {20: market}
+    extra_market_notes: list[str] = []
+    for period in sorted(required_ma_periods):
+        if period == 20:
+            continue
+        state = get_market_state(ma_period=period)
+        market_states[period] = state
+        extra_market_notes.append(state["note"])
+        print(f"  → [策略濾鏡 {period} 日線] {state['note']}")
+
     # 3. 個股評分
     results = []
     for i, row in enumerate(watchlist, 1):
         sid = str(row["stock_id"])
         name = row.get("name", "")
-        raw_strategy = str(row.get("strategy", "") or "").strip()
-        selected_strategy = (
-            strat_by_name.get(raw_strategy)
-            or strat_by_id.get(raw_strategy)
-            or default_strategy
-        )
-        if raw_strategy and selected_strategy is default_strategy and raw_strategy not in ("default", (default_strategy or {}).get("name")):
-            print(f"  ⚠️ {sid} 找不到策略「{raw_strategy}」，改用預設策略", file=sys.stderr)
+        selected_strategy = strategy_by_stock_id.get(sid)
         strat_label = (selected_strategy or {}).get("name", "預設策略")
         print(f"[{i}/{len(watchlist)}] {sid} {name} [{strat_label}]")
         r = evaluate(sid, name, strategy=selected_strategy)
@@ -92,10 +111,10 @@ def main():
             results.append(r)
         time.sleep(0.6)
 
-    # 4. 套用大盤濾鏡：跌破月線時 BUY 一律降為 WATCH
-    downgraded = apply_market_filter(results, market)
+    # 4. 套用大盤濾鏡（依各策略自己的 market_filter_enabled 與 market_filter_ma_period）
+    downgraded = apply_market_filter(results, market, market_states=market_states)
     if downgraded:
-        print(f"⚠️ 大盤跌破月線，{downgraded} 檔 BUY 已自動降為 WATCH")
+        print(f"⚠️ 大盤濾鏡觸發，{downgraded} 檔 BUY 已自動降為 WATCH")
 
     # 4b. 套用夜盤情緒濾鏡：昨晚夜盤大跌時 BUY 進一步降為 WATCH
     night_downgraded = apply_night_filter(results, night)
@@ -139,7 +158,10 @@ def main():
     try:
         open_holdings = read_holdings()
         if open_holdings:
-            holding_results = evaluate_holdings(open_holdings)
+            holding_results = evaluate_holdings(
+                open_holdings,
+                strategy_by_stock_id=strategy_by_stock_id,
+            )
             h_stats = holdings_summary(holding_results)
             print(
                 f"  → 持有 {h_stats['total']} 檔 | "
@@ -152,10 +174,13 @@ def main():
 
     # 7. 產生完整 HTML 報告並上傳取得連結（失敗或未設定時略過連結，不影響推播）
     now = tw_now()
+    market_for_report = dict(market)
+    if extra_market_notes:
+        market_for_report["extra_notes"] = extra_market_notes
     report_html = render_daily_report_html(
         results,
         watchlist=watchlist,
-        market=market,
+        market=market_for_report,
         night_note=night_note,
         perf_stats=stats,
         report_date=now.strftime("%Y/%m/%d"),
@@ -169,7 +194,7 @@ def main():
     print("發送推播通知...")
     summary_msg = format_daily_summary(
         results,
-        market=market,
+        market=market_for_report,
         night_note=night_note,
         report_url=report_url,
         report_date=now.strftime("%Y/%m/%d"),

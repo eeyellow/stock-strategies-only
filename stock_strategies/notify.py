@@ -182,8 +182,8 @@ def _compact_one_liner(s: dict) -> str:
     downgrade_notes = [n for n in s.get("risk_notes", []) if "自動降為 WATCH" in n]
     if downgrade_notes:
         note = downgrade_notes[0]
-        if "大盤跌破月線" in note:
-            parts.append("大盤跌破月線降級")
+        if "大盤跌破" in note:
+            parts.append(note.replace("，自動降為 WATCH", "降級"))
         elif "昨晚夜盤大跌" in note:
             parts.append("夜盤大跌降級")
         else:
@@ -265,6 +265,8 @@ def format_daily_summary(
 
     if market and market.get("note"):
         lines.append(f"🎯 {market['note']}")
+    for extra in (market or {}).get("extra_notes", []):
+        lines.append(f"🎯 {extra}")
     if night_note:
         lines.append(f"🌙 {night_note}")
     if (market and market.get("note")) or night_note:

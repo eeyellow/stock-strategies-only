@@ -31,14 +31,27 @@ def get_market_state(ma_period: int = 20) -> dict:
                 "note": f"⚠️ 大盤狀態取得失敗（{str(e)[:60]}），暫不套用濾鏡"}
 
 
-def apply_market_filter(results: list[dict], market: dict) -> int:
-    """若空頭，把啟用大盤濾鏡的 BUY 降為 WATCH。回傳被降級的數量。"""
-    if market.get("bullish", True):
-        return 0
+def apply_market_filter(
+    results: list[dict],
+    market: dict,
+    market_states: dict[int, dict] | None = None,
+) -> int:
+    """若空頭，把啟用大盤濾鏡的 BUY 降為 WATCH。
+
+    market_states 可傳入 {ma_period: market_state_dict} 以支援不同策略使用
+    不同的均線週期（如 20 日月線 / 60 日季線）；未指定時退回 market。
+    回傳被降級的數量。
+    """
     downgraded = 0
     for r in results:
-        if r.get("action") == "BUY" and r.get("market_filter_enabled", True):
-            r["action"] = "WATCH"
-            r.setdefault("risk_notes", []).append("大盤跌破月線，自動降為 WATCH")
-            downgraded += 1
+        if r.get("action") != "BUY" or not r.get("market_filter_enabled", True):
+            continue
+        period = int(r.get("market_filter_ma_period") or 20)
+        state = (market_states or {}).get(period, market)
+        if state.get("bullish", True):
+            continue
+        r["action"] = "WATCH"
+        label = "月線" if period == 20 else f" {period} 日線"
+        r.setdefault("risk_notes", []).append(f"大盤跌破{label}，自動降為 WATCH")
+        downgraded += 1
     return downgraded

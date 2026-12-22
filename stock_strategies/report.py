@@ -376,6 +376,20 @@ def _render_daily_stock_card(s: dict, badge_cls: str, reason_label: str) -> str:
         if s.get("strategy_name") else ""
     )
 
+    extra_chips = []
+    if c.get("pe") is not None:
+        extra_chips.append(f'<span class="chip">PE {_esc_price(c["pe"])}</span>')
+    if c.get("pb") is not None:
+        extra_chips.append(f'<span class="chip">PB {_esc_price(c["pb"])}</span>')
+    if c.get("dividend_yield") is not None:
+        extra_chips.append(f'<span class="chip">殖利率 {_esc_price(c["dividend_yield"])}%</span>')
+    if c.get("revenue_yoy") is not None:
+        period_lbl = f" ({_esc(c['revenue_period'])})" if c.get("revenue_period") else ""
+        extra_chips.append(
+            f'<span class="chip">營收YoY <strong class="{_pct_class(c["revenue_yoy"])}">{c["revenue_yoy"]:+.1f}%</strong>{period_lbl}</span>'
+        )
+    extra_chips_html = "".join(extra_chips)
+
     return (
         f'<article class="stock-card {badge_cls}">'
         f'  <div class="card-top">'
@@ -398,6 +412,7 @@ def _render_daily_stock_card(s: dict, badge_cls: str, reason_label: str) -> str:
         f'    <span class="chip">技術分 {_esc(c.get("tech_score", "N/A"))}</span>'
         f'    <span class="chip">勝率 {_esc_winrate(c.get("backtest_winrate"))} ({_esc(c.get("backtest_samples", 0))}次)</span>'
         f'    {strategy_chip}'
+        f'    {extra_chips_html}'
         f'  </div>'
         f'  {signals_html}'
         f'  {risks_html}'
@@ -552,6 +567,8 @@ def _render_holdings_section(holdings: list[dict] | None) -> str:
             meta_parts.append(f"進場日 {h['entry_date']}")
         if h.get("period_high") is not None:
             meta_parts.append(f"期間高點 {fmt_price(h['period_high'])}（回撤 {h.get('drawdown_pct', 0):+.1f}%）")
+        if h.get("strategy_name"):
+            meta_parts.append(f"策略 {h['strategy_name']}")
         if h.get("note"):
             meta_parts.append(str(h["note"]))
         meta_html = f'<div class="reason-line muted">{_esc(" ｜ ".join(meta_parts))}</div>' if meta_parts else ""
@@ -583,6 +600,56 @@ def _render_holdings_section(holdings: list[dict] | None) -> str:
     )
 
 
+def _render_strategy_rules_section(signals: list[dict]) -> str:
+    """依今日實際套用的策略產生規則總覽表（無 strategy_params 時退回預設說明）。"""
+    seen: dict[str, dict] = {}
+    for s in signals:
+        sp = s.get("strategy_params")
+        sid = str(s.get("strategy_id") or "")
+        if sp and sid and sid not in seen:
+            seen[sid] = {"name": s.get("strategy_name", sid), **sp}
+
+    if not seen:
+        sl_pct = int(round(CONFIG["stop_loss"] * 100))
+        tp_pct = int(round(CONFIG["target_return"] * 100))
+        return (
+            '<section class="panel"><details><summary>📋 策略規則說明</summary><ul>'
+            f'<li>基本面（EPS &gt; {CONFIG["eps_threshold"]:g}、ROE &gt; {CONFIG["roe_threshold"]:g}%）30% + 技術面 30% + {CONFIG["backtest_years"]} 年回測 40%</li>'
+            f'<li>BUY ≥ {CONFIG["min_total_score_for_buy"]}（三關全過，且未受大盤／夜盤濾鏡降級）｜WATCH ≥ 50</li>'
+            f'<li>停損 -{sl_pct}% / 停利 +{tp_pct}% / 持有 {CONFIG["hold_days"]} 個交易日</li>'
+            '</ul></details></section>'
+        )
+
+    rows = []
+    for sp in seen.values():
+        wsum = (sp["weight_fundamental"] + sp["weight_technical"] + sp["weight_backtest"]) or 1.0
+        wf = round(sp["weight_fundamental"] / wsum * 100)
+        wt = round(sp["weight_technical"] / wsum * 100)
+        wb = round(sp["weight_backtest"] / wsum * 100)
+        mf = f'{sp["market_filter_ma_period"]}日線' if sp["market_filter_enabled"] else "關閉"
+        rows.append(
+            f'<tr>'
+            f'<td><strong>{_esc(sp["name"])}</strong></td>'
+            f'<td>EPS&gt;{sp["eps_threshold"]:g} / ROE&gt;{sp["roe_threshold"]:g}%</td>'
+            f'<td>{wf}/{wt}/{wb}%</td>'
+            f'<td>≥{sp["min_total_score_for_buy"]}</td>'
+            f'<td>-{sp["stop_loss_pct"]:g}% / +{sp["target_pct"]:g}%</td>'
+            f'<td>{sp["hold_days"]}日</td>'
+            f'<td>{mf}</td>'
+            f'</tr>'
+        )
+    return (
+        '<section class="panel"><details>'
+        f'<summary>📋 今日採用策略規則總覽（{len(seen)} 組）</summary>'
+        '<div style="overflow-x:auto"><table>'
+        '<thead><tr><th>策略</th><th>基本面</th><th>權重(基/技/回)</th><th>BUY門檻</th><th>停損/停利</th><th>持有期</th><th>大盤濾鏡</th></tr></thead>'
+        f'<tbody>{"".join(rows)}</tbody>'
+        '</table></div>'
+        '<p class="muted footnote">ETF（00 開頭）自動略過基本面門檻，並依技術：回測原比例重新加權。</p>'
+        '</details></section>'
+    )
+
+
 def render_daily_report_html(
     signals: list[dict],
     watchlist: list[dict] | None = None,
@@ -611,9 +678,13 @@ def render_daily_report_html(
             f'</div>'
         )
 
+    extra_market_html = "".join(
+        f'<div class="filter-row"><span>🎯 策略大盤濾鏡</span><p>{_esc(n)}</p></div>'
+        for n in (market or {}).get("extra_notes", [])
+    )
     market_html = (
-        f'<div class="filter-row"><span>🎯 大盤濾鏡</span><p>{_esc(market["note"])}</p></div>'
-        if market and market.get("note") else ""
+        f'<div class="filter-row"><span>🎯 大盤濾鏡</span><p>{_esc(market["note"])}</p></div>{extra_market_html}'
+        if market and market.get("note") else extra_market_html
     )
     night_html = (
         f'<div class="filter-row"><span>🌙 夜盤濾鏡</span><p>{_esc(night_note)}</p></div>'
@@ -637,9 +708,6 @@ def render_daily_report_html(
             for s in rest_watches
         )
         rest_html = f'<div class="rest-watches"><h4>其他觀察 ({len(rest_watches)})</h4><div class="tags-row">{pills}</div></div>'
-
-    sl_pct = int(round(CONFIG["stop_loss"] * 100))
-    tp_pct = int(round(CONFIG["target_return"] * 100))
 
     body = f"""
   <header>
@@ -687,16 +755,7 @@ def render_daily_report_html(
 
   {_render_perf_section(perf_stats)}
 
-  <section class="panel">
-    <details>
-      <summary>📋 策略規則說明</summary>
-      <ul>
-        <li>基本面（EPS &gt; {CONFIG['eps_threshold']:g}、ROE &gt; {CONFIG['roe_threshold']:g}%）30% + 技術面 30% + {CONFIG['backtest_years']} 年回測 40%</li>
-        <li>BUY ≥ {CONFIG['min_total_score_for_buy']}（三關全過，且未受大盤／夜盤濾鏡降級）｜WATCH ≥ 50</li>
-        <li>停損 -{sl_pct}% / 停利 +{tp_pct}% / 持有 {CONFIG['hold_days']} 個交易日</li>
-      </ul>
-    </details>
-  </section>"""
+  {_render_strategy_rules_section(signals)}"""
 
     return _wrap_html_page(
         f"每日選股報告 {today_display}",

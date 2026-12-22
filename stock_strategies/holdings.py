@@ -53,8 +53,15 @@ def _normalize_date(value: Any) -> str | None:
     return None
 
 
-def evaluate_holding(holding: dict, px: pd.DataFrame) -> dict:
-    """依日 K 資料評估單筆真實持股的損益與出場建議（純函式，便於測試）。"""
+def evaluate_holding(
+    holding: dict,
+    px: pd.DataFrame,
+    strategy: dict | None = None,
+) -> dict:
+    """依日 K 資料評估單筆真實持股的損益與出場建議（純函式，便於測試）。
+
+    參數優先序：持股監控手動填寫 > 該檔在觀察清單採用的策略 > CONFIG 預設值。
+    """
     sid = str(holding.get("stock_id", "")).strip()
     name = str(holding.get("name", "") or "").strip()
     note = str(holding.get("note", "") or "").strip()
@@ -63,11 +70,18 @@ def evaluate_holding(holding: dict, px: pd.DataFrame) -> dict:
     entry_date = _normalize_date(holding.get("entry_date"))
     shares = _parse_float(holding.get("shares")) or 0.0
 
-    default_sl_pct = CONFIG["stop_loss"] * 100
-    default_tp_pct = CONFIG["target_return"] * 100
-    sl_pct = abs(_parse_float(holding.get("stop_loss_pct")) or default_sl_pct)
-    tp_pct = abs(_parse_float(holding.get("target_pct")) or default_tp_pct)
-    max_hold = _parse_int(holding.get("max_hold_days")) or int(CONFIG["hold_days"])
+    strat_params = (strategy or {}).get("params") or {}
+    default_sl_pct = float(strat_params.get("stop_loss", CONFIG["stop_loss"])) * 100
+    default_tp_pct = float(strat_params.get("target_return", CONFIG["target_return"])) * 100
+    default_hold_days = int(strat_params.get("hold_days", CONFIG["hold_days"]))
+
+    custom_sl = _parse_float(holding.get("stop_loss_pct"))
+    custom_tp = _parse_float(holding.get("target_pct"))
+    custom_hold = _parse_int(holding.get("max_hold_days"))
+
+    sl_pct = abs(custom_sl if custom_sl is not None else default_sl_pct)
+    tp_pct = abs(custom_tp if custom_tp is not None else default_tp_pct)
+    max_hold = custom_hold if custom_hold is not None else default_hold_days
 
     base: dict[str, Any] = {
         "stock_id": sid,
@@ -78,6 +92,7 @@ def evaluate_holding(holding: dict, px: pd.DataFrame) -> dict:
         "stop_loss_pct": round(sl_pct, 2),
         "target_pct": round(tp_pct, 2),
         "max_hold_days": max_hold,
+        "strategy_name": (strategy or {}).get("name", ""),
         "note": note,
         "reasons": [],
         "warnings": [],
@@ -174,8 +189,11 @@ def evaluate_holding(holding: dict, px: pd.DataFrame) -> dict:
     }
 
 
-def evaluate_holdings(holdings: list[dict]) -> list[dict]:
-    """批次評估所有持有中部位（同一檔股票只抓一次價量資料）。"""
+def evaluate_holdings(
+    holdings: list[dict],
+    strategy_by_stock_id: dict[str, dict | None] | None = None,
+) -> list[dict]:
+    """批次評估所有持有中部位（同一檔股票只抓一次價量資料，可繼承觀察清單策略）。"""
     if not holdings:
         return []
 
@@ -207,7 +225,8 @@ def evaluate_holdings(holdings: list[dict]) -> list[dict]:
             })
             continue
 
-        results.append(evaluate_holding(h, px_cache[sid]))
+        strategy = (strategy_by_stock_id or {}).get(sid)
+        results.append(evaluate_holding(h, px_cache[sid], strategy=strategy))
 
     results.sort(key=lambda r: (_ACTION_ORDER.get(r.get("action"), 4), r.get("ret_pct", 0.0)))
     return results

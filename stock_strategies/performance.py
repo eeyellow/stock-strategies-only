@@ -57,7 +57,7 @@ def update_performance(
         if px.empty:
             continue
         px = px.sort_values("date").reset_index(drop=True)
-        px["date_str"] = px["date"].dt.strftime("%Y-%m-%d")
+        px["date_str"] = pd.to_datetime(px["date"]).dt.strftime("%Y-%m-%d")
         date_to_iloc = {d: i for i, d in enumerate(px["date_str"].tolist())}
 
         for r in recs:
@@ -65,6 +65,14 @@ def update_performance(
             entry_day_iloc = date_to_iloc.get(sd)
             if entry_day_iloc is None:
                 continue  # 還沒抓到訊號日（可能資料還沒更新）
+
+            # 每筆訊號依各自策略快照的停利% / 停損% / 持有交易日結算（舊資料退回 CONFIG）
+            rec_tp_pct = _parse_float(r.get("target_pct"))
+            rec_sl_pct = _parse_float(r.get("stop_loss_pct"))
+            rec_hold = _parse_float(r.get("hold_days"))
+            target_ratio = (rec_tp_pct / 100.0) if (rec_tp_pct is not None and rec_tp_pct > 0) else CONFIG["target_return"]
+            stop_ratio = (rec_sl_pct / 100.0) if (rec_sl_pct is not None and rec_sl_pct > 0) else CONFIG["stop_loss"]
+            hold_days = int(round(rec_hold)) if (rec_hold is not None and rec_hold > 0) else int(CONFIG["hold_days"])
 
             # --- T+1 開盤（實際進場價）---
             if not r.get("entry_open"):
@@ -77,7 +85,7 @@ def update_performance(
             if not entry_open or entry_open <= 0:
                 continue
 
-            # --- T+N 收盤 & 報酬率 ---
+            # --- 固定檢查點 T+5 / T+10 / T+20 收盤 & 報酬率 ---
             for n in CHECKPOINTS:
                 col_date = f"t{n}_date"
                 col_close = f"t{n}_close"
@@ -90,35 +98,36 @@ def update_performance(
                 row = px.iloc[target_iloc]
                 r[col_date] = row["date_str"]
                 r[col_close] = round(float(row["close"]), 2)
-                r[col_ret] = round(
-                    (float(row["close"]) / entry_open - 1) * 100, 2
-                )
+                r[col_ret] = round((float(row["close"]) / entry_open - 1) * 100, 2)
 
-            # --- 是否觸及停利/停損（20 日內）---
+            # --- 依該筆策略持有交易日的到期結算 ---
+            if _parse_float(r.get("exit_ret")) is None:
+                exit_iloc = entry_day_iloc + 1 + hold_days
+                if exit_iloc < len(px):
+                    exit_row = px.iloc[exit_iloc]
+                    r["exit_date"] = exit_row["date_str"]
+                    r["exit_close"] = round(float(exit_row["close"]), 2)
+                    r["exit_ret"] = round((float(exit_row["close"]) / entry_open - 1) * 100, 2)
+
+            # --- 是否觸及停利/停損（該筆策略持有期內）---
             window_start = entry_day_iloc + 1
-            window_end = min(entry_day_iloc + 1 + 20, len(px))
+            window_end = min(entry_day_iloc + 1 + hold_days, len(px))
             window = px.iloc[window_start:window_end]
             if len(window) > 0:
                 hi = float(window["high"].max())
                 lo = float(window["low"].min())
-                # 只在還沒標記過時補上，讓結果單調不來回跳
                 if not r.get("hit_target"):
-                    r["hit_target"] = (
-                        "Y" if hi >= entry_open * (1 + CONFIG["target_return"]) else ""
-                    )
+                    r["hit_target"] = "Y" if hi >= entry_open * (1 + target_ratio) else ""
                 if not r.get("hit_stop"):
-                    r["hit_stop"] = (
-                        "Y" if lo <= entry_open * (1 - CONFIG["stop_loss"]) else ""
-                    )
-                # 追蹤滿 20 天才把空的明確標 N
-                if len(window) >= 20:
+                    r["hit_stop"] = "Y" if lo <= entry_open * (1 - stop_ratio) else ""
+                if len(window) >= hold_days:
                     if r.get("hit_target") != "Y":
                         r["hit_target"] = "N"
                     if r.get("hit_stop") != "Y":
                         r["hit_stop"] = "N"
 
-            # 都填好就標完成
-            if _parse_float(r.get(f"t{CHECKPOINTS[-1]}_ret")) is not None:
+            # 到期結算填入即標記完成
+            if _parse_float(r.get("exit_ret")) is not None:
                 r["status"] = "完成"
 
     # 2. 把今日新 BUY 加入追蹤清單
@@ -145,13 +154,18 @@ def update_performance(
             "t20_date": "", "t20_close": "", "t20_ret": "",
             "hit_target": "", "hit_stop": "",
             "status": "追蹤中",
+            "strategy_name": s.get("strategy_name", ""),
+            "target_pct": s.get("target_pct", round(CONFIG["target_return"] * 100, 1)),
+            "stop_loss_pct": s.get("stop_loss_pct", round(CONFIG["stop_loss"] * 100, 1)),
+            "hold_days": s.get("hold_days", int(CONFIG["hold_days"])),
+            "exit_date": "", "exit_close": "", "exit_ret": "",
         })
 
     return records
 
 
 def summary(records: list[dict]) -> dict:
-    """統計已完成的訊號表現"""
+    """統計已完成的訊號表現（優先用個別策略到期報酬 exit_ret，舊紀錄退回 t20_ret）。"""
     finished = [r for r in records if str(r.get("status", "")).strip() == "完成"]
     if not finished:
         return {
@@ -161,8 +175,13 @@ def summary(records: list[dict]) -> dict:
             "hit_target": 0,
             "hit_stop": 0,
         }
-    rets = [_parse_float(r.get("t20_ret")) for r in finished]
-    rets = [x for x in rets if x is not None]
+    rets = []
+    for r in finished:
+        ret = _parse_float(r.get("exit_ret"))
+        if ret is None:
+            ret = _parse_float(r.get("t20_ret"))
+        if ret is not None:
+            rets.append(ret)
     wins = sum(1 for x in rets if x > 0)
     hit_t = sum(1 for r in finished if str(r.get("hit_target", "")).upper() == "Y")
     hit_s = sum(1 for r in finished if str(r.get("hit_stop", "")).upper() == "Y")
