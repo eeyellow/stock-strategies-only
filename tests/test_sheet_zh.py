@@ -88,9 +88,9 @@ def test_read_watchlist_supports_zh_headers_and_values(monkeypatch):
         sheet.SHEET_WATCHLIST,
         [
             sheet.WATCHLIST_HEADERS,
-            ["2330", "台積電", "AI", "啟用"],
-            ["2855", "統一證", "金融", "停用"],
-            ["00981A", "主動統一台股增長", "ETF", "TRUE"],
+            ["2330 台積電", "2330", "台積電", "AI", "啟用"],
+            ["2855 統一證", "2855", "統一證", "金融", "停用"],
+            ["00981A 主動統一台股增長", "", "", "ETF", "TRUE"],
         ],
     )
     monkeypatch.setattr(sheet, "get_gsheet", lambda: _FakeSpreadsheet([ws]))
@@ -98,6 +98,8 @@ def test_read_watchlist_supports_zh_headers_and_values(monkeypatch):
     assert [r["stock_id"] for r in rows] == ["2330", "00981A"]
     assert rows[0]["name"] == "台積電"
     assert rows[0]["category"] == "AI"
+    # 即使代號／名稱欄暫空，仍可由『股票』組合欄拆出後備值
+    assert rows[1]["name"] == "主動統一台股增長"
 
 
 def test_read_watchlist_falls_back_to_legacy_english_tab(monkeypatch):
@@ -146,9 +148,9 @@ def test_read_holdings_supports_zh_headers_and_status(monkeypatch):
         sheet.SHEET_HOLDINGS,
         [
             sheet.HOLDINGS_HEADERS,
-            ["2330", "台積電", "2026-12-20", 2150, 100, 8, 10, 20, "持有中", ""],
-            ["2855", "統一證", "2026-12-10", 45, 1000, "", "", "", "已出場", ""],
-            ["0050", "元大台灣50", "2026-12-15", 190, 500, "", "", "", "", ""],
+            ["2330 台積電", "2330", "台積電", "2026-12-20", 2150, 100, 8, 10, 20, "持有中", ""],
+            ["2855 統一證", "2855", "統一證", "2026-12-10", 45, 1000, "", "", "", "已出場", ""],
+            ["0050 元大台灣50", "", "", "2026-12-15", 190, 500, "", "", "", "", ""],
         ],
     )
     monkeypatch.setattr(sheet, "get_gsheet", lambda: _FakeSpreadsheet([ws]))
@@ -156,6 +158,7 @@ def test_read_holdings_supports_zh_headers_and_status(monkeypatch):
     assert [r["stock_id"] for r in rows] == ["2330", "0050"]
     assert rows[0]["entry_price"] == 2150
     assert rows[0]["shares"] == 100
+    assert rows[1]["name"] == "元大台灣50"
 
 
 def test_write_performance_uses_zh_headers(monkeypatch):
@@ -200,7 +203,7 @@ def test_migrate_sheet_zh_renames_creates_lookups_and_sets_dropdowns(monkeypatch
         sheet.LOOKUP_YES_NO,
     }.issubset(titles)
 
-    assert ss.worksheet(sheet.SHEET_WATCHLIST)._values[0] == sheet.WATCHLIST_HEADERS
+    assert ss.worksheet(sheet.SHEET_WATCHLIST)._values[0] == ["股票代號", "股票名稱", "類股分類", "啟用狀態"]
     assert ss.worksheet(sheet.SHEET_HOLDINGS)._values[0] == ["股票代號", "買入均價", "持股狀態"]
 
     # _類股清單保留既有「半導體」與「ETF」並補入預設分類
@@ -216,3 +219,34 @@ def test_migrate_sheet_zh_renames_creates_lookups_and_sets_dropdowns(monkeypatch
     assert f"='{sheet.LOOKUP_CATEGORIES}'!$A$2:$A$200" in formulas
     assert f"='{sheet.LOOKUP_ENABLED}'!$A$2:$A$10" in formulas
     assert f"='{sheet.LOOKUP_HOLDING_STATUS}'!$A$2:$A$10" in formulas
+
+
+def test_build_stock_catalog_filters_warrants_dedupes_and_preserves_existing():
+    import pandas as pd
+    from scripts.sync_tw_stocks import build_stock_catalog
+
+    df = pd.DataFrame([
+        {"stock_id": "2330", "stock_name": "台積電", "type": "tpex", "industry_category": "半導體業"},
+        {"stock_id": "2330", "stock_name": "台積電", "type": "twse", "industry_category": "半導體業"},
+        {"stock_id": "0050", "stock_name": "元大台灣50", "type": "twse", "industry_category": "ETF"},
+        {"stock_id": "00981A", "stock_name": "主動統一台股增長", "type": "twse", "industry_category": "ETF"},
+        {"stock_id": "031234", "stock_name": "某權證", "type": "twse", "industry_category": "權證"},
+        {"stock_id": "TAIEX", "stock_name": "加權指數", "type": "twse", "industry_category": "Index"},
+    ])
+    rows = build_stock_catalog(df, existing_items=[("00988A", "主動統一全球創新")])
+    by_id = {r[1]: r for r in rows}
+    assert set(by_id.keys()) == {"0050", "00981A", "00988A", "2330"}
+    assert by_id["2330"][3] == "上市"  # 優先保留 twse
+    assert by_id["00981A"][0] == "00981A 主動統一台股增長"
+    assert by_id["00988A"][0] == "00988A 主動統一全球創新"
+
+
+def test_add_to_watchlist_writes_stock_label_only_when_combo_column_exists(monkeypatch):
+    ws = _FakeWs(
+        sheet.SHEET_WATCHLIST,
+        [sheet.WATCHLIST_HEADERS],
+    )
+    monkeypatch.setattr(sheet, "get_gsheet", lambda: _FakeSpreadsheet([ws]))
+    res = sheet.add_to_watchlist("2330", "台積電", "AI")
+    assert res["status"] == "added"
+    assert ws._values[1] == ["2330 台積電", "", "", "AI", "啟用"]

@@ -31,6 +31,7 @@ LEGACY_SHEET_NAMES = {
 }
 
 # ── 下拉選單資料來源分頁 ──
+LOOKUP_STOCKS = "_台股清單"
 LOOKUP_CATEGORIES = "_類股清單"
 LOOKUP_ENABLED = "_啟用狀態"
 LOOKUP_HOLDING_STATUS = "_持股狀態"
@@ -51,6 +52,7 @@ _CLOSED_STATUSES = {
 
 # ── 各分頁欄位定義（內部 key → 正體中文欄名）──
 WATCHLIST_HEADER_MAP: dict[str, str] = {
+    "stock_label": "股票",
     "stock_id": "股票代號",
     "name": "股票名稱",
     "category": "類股分類",
@@ -95,6 +97,7 @@ PERFORMANCE_HEADER_MAP: dict[str, str] = {
 }
 
 HOLDINGS_HEADER_MAP: dict[str, str] = {
+    "stock_label": "股票",
     "stock_id": "股票代號",
     "name": "股票名稱",
     "entry_date": "買進日期",
@@ -146,10 +149,22 @@ def _get_worksheet(sh, zh_name: str):
         raise
 
 
+def _fill_from_stock_label(row: dict[str, Any]) -> dict[str, Any]:
+    """若 stock_id 為空但有『股票』組合欄（如 '2330 台積電'），自動拆出代號與名稱作為後備。"""
+    label = str(row.get("stock_label", "") or "").strip()
+    if label and not str(row.get("stock_id", "") or "").strip():
+        parts = label.split(None, 1)
+        row["stock_id"] = parts[0]
+        if len(parts) > 1 and not str(row.get("name", "") or "").strip():
+            row["name"] = parts[1]
+    return row
+
+
 def _normalize_row(row: dict[str, Any], zh_sheet_name: str) -> dict[str, Any]:
     """將中文欄名 dict 轉換回內部英文 key（已是英文 key 則原樣保留）。"""
     rev = _REVERSE_MAPS.get(zh_sheet_name, {})
-    return {rev.get(str(k).strip(), str(k).strip()): v for k, v in row.items()}
+    normalized = {rev.get(str(k).strip(), str(k).strip()): v for k, v in row.items()}
+    return _fill_from_stock_label(normalized)
 
 
 def _is_enabled_value(value: Any) -> bool:
@@ -220,11 +235,12 @@ def add_to_watchlist(stock_id: str, name: str = "", category: str = "") -> dict:
     ws = _get_worksheet(sh, SHEET_WATCHLIST)
     headers = _ensure_watchlist_headers(ws)
 
+    label_idx = _find_header_index(headers, WATCHLIST_HEADER_MAP["stock_label"], "stock_label")
     sid_idx = _find_header_index(headers, WATCHLIST_HEADER_MAP["stock_id"], "stock_id")
     name_idx = _find_header_index(headers, WATCHLIST_HEADER_MAP["name"], "name")
     cat_idx = _find_header_index(headers, WATCHLIST_HEADER_MAP["category"], "category")
     en_idx = _find_header_index(headers, WATCHLIST_HEADER_MAP["enabled"], "enabled")
-    if sid_idx is None or en_idx is None:
+    if (sid_idx is None and label_idx is None) or en_idx is None:
         return {"status": "invalid_headers"}
 
     rows = [_normalize_row(r, SHEET_WATCHLIST) for r in ws.get_all_records()]
@@ -244,9 +260,14 @@ def add_to_watchlist(stock_id: str, name: str = "", category: str = "") -> dict:
             }
 
     new_row = [""] * len(headers)
-    new_row[sid_idx] = str(stock_id)
-    if name_idx is not None:
-        new_row[name_idx] = name
+    if label_idx is not None:
+        # 已有『股票』組合欄時，只寫入該欄，讓代號／名稱由 ARRAYFORMULA 自動帶出
+        new_row[label_idx] = f"{stock_id} {name}".strip()
+    else:
+        if sid_idx is not None:
+            new_row[sid_idx] = str(stock_id)
+        if name_idx is not None:
+            new_row[name_idx] = name
     if cat_idx is not None:
         new_row[cat_idx] = category
     new_row[en_idx] = ENABLED_TRUE
