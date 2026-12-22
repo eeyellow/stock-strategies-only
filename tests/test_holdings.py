@@ -86,7 +86,8 @@ def test_evaluate_holding_warns_on_volume_distribution(monkeypatch):
 
 
 def test_evaluate_holding_hold_with_intraday_note_and_custom_params():
-    px = _steady_px(days=25, base=100.0, last_close=103.0, last_high=111.0, last_low=99.0)
+    # target_pct=8 -> 目標價 108；盤中最高 109（觸及目標），收盤 105（回撤 -3.67%，未達 -5% 警戒）
+    px = _steady_px(days=25, base=100.0, last_close=105.0, last_high=109.0, last_low=99.0)
     entry_date = px.iloc[-3]["date"]
     res = holdings.evaluate_holding(
         {
@@ -94,15 +95,16 @@ def test_evaluate_holding_hold_with_intraday_note_and_custom_params():
             "entry_date": entry_date,
             "entry_price": 100,
             "stop_loss_pct": 5,
-            "target_pct": 12,
+            "target_pct": 8,
             "max_hold_days": 10,
         },
         px,
     )
     assert res["action"] == "HOLD"
     assert res["stop_loss_price"] == 95.0
-    assert res["target_price"] == 112.0
+    assert res["target_price"] == 108.0
     assert res["max_hold_days"] == 10
+    assert any("盤中曾達目標價" in w for w in res["warnings"])
 
 
 def test_evaluate_holding_handles_invalid_price_and_empty_px():
