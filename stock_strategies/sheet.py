@@ -261,15 +261,15 @@ def add_to_watchlist(stock_id: str, name: str = "", category: str = "") -> dict:
 
     new_row = [""] * len(headers)
     if label_idx is not None:
-        # 已有『股票』組合欄時，只寫入該欄，讓代號／名稱由 ARRAYFORMULA 自動帶出
+        # 已有『股票』組合欄時，只寫入該欄，讓代號／名稱／官方類股由 ARRAYFORMULA 自動帶出
         new_row[label_idx] = f"{stock_id} {name}".strip()
     else:
         if sid_idx is not None:
             new_row[sid_idx] = str(stock_id)
         if name_idx is not None:
             new_row[name_idx] = name
-    if cat_idx is not None:
-        new_row[cat_idx] = category
+        if cat_idx is not None:
+            new_row[cat_idx] = category
     new_row[en_idx] = ENABLED_TRUE
     ws.append_row(new_row)
     return {"status": "added", "stock_id": stock_id, "name": name}

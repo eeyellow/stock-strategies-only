@@ -237,8 +237,10 @@ def test_build_stock_catalog_filters_warrants_dedupes_and_preserves_existing():
     by_id = {r[1]: r for r in rows}
     assert set(by_id.keys()) == {"0050", "00981A", "00988A", "2330"}
     assert by_id["2330"][3] == "上市"  # 優先保留 twse
+    assert by_id["2330"][4] == "半導體業"
     assert by_id["00981A"][0] == "00981A 主動統一台股增長"
     assert by_id["00988A"][0] == "00988A 主動統一全球創新"
+    assert by_id["00988A"][4] == "ETF"  # 缺產業別的 00 開頭代號補 ETF
 
 
 def test_add_to_watchlist_writes_stock_label_only_when_combo_column_exists(monkeypatch):
@@ -249,4 +251,4 @@ def test_add_to_watchlist_writes_stock_label_only_when_combo_column_exists(monke
     monkeypatch.setattr(sheet, "get_gsheet", lambda: _FakeSpreadsheet([ws]))
     res = sheet.add_to_watchlist("2330", "台積電", "AI")
     assert res["status"] == "added"
-    assert ws._values[1] == ["2330 台積電", "", "", "AI", "啟用"]
+    assert ws._values[1] == ["2330 台積電", "", "", "", "啟用"]
