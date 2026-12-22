@@ -780,9 +780,14 @@ def render_daily_report_html(
 """
 
 
-def upload_daily_report(html_content: str, date_str: str | None = None) -> str | None:
+def upload_daily_report(
+    html_content: str,
+    date_str: str | None = None,
+    report_type: str = "daily",
+) -> str | None:
     """上傳 HTML 報告至 Cloudflare Worker 並回傳公開檢視連結。
 
+    report_type 可為 "daily"（對應 /r/YYYY-MM-DD）或 "premarket"（對應 /p/YYYY-MM-DD）。
     未設定 REPORT_WORKER_URL 或 REPORT_UPLOAD_TOKEN 時回傳 None（不拋錯）。
     """
     base_url = os.environ.get("REPORT_WORKER_URL", "").strip().rstrip("/")
@@ -791,6 +796,9 @@ def upload_daily_report(html_content: str, date_str: str | None = None) -> str |
         return None
 
     date_key = date_str or datetime.now().strftime("%Y-%m-%d")
+    payload: dict[str, Any] = {"date": date_key, "html": html_content}
+    if report_type != "daily":
+        payload["type"] = report_type
     try:
         resp = requests.put(
             f"{base_url}/api/reports",
@@ -798,7 +806,7 @@ def upload_daily_report(html_content: str, date_str: str | None = None) -> str |
                 "Authorization": f"Bearer {token}",
                 "Content-Type": "application/json",
             },
-            json={"date": date_key, "html": html_content},
+            json=payload,
             timeout=20,
         )
         if not resp.ok:
@@ -816,3 +824,340 @@ def upload_daily_report(html_content: str, date_str: str | None = None) -> str |
     except Exception as exc:
         print(f"⚠️ 報告上傳發生錯誤: {exc}", file=sys.stderr)
         return None
+
+
+def _fmt_sheet_winrate(val: Any) -> str:
+    if val is None or val == "":
+        return "N/A"
+    try:
+        num = float(val)
+    except (TypeError, ValueError):
+        return _esc(val)
+    return f"{num * 100:.0f}%"
+
+
+def render_premarket_report_html(
+    night: dict | None,
+    signals: list[dict],
+    report_dt: datetime | None = None,
+    daily_report_base_url: str | None = None,
+) -> str:
+    """產生手機友善的自包含夜盤盤前快報 HTML。"""
+    from .night_session import bias_guidance, tailwind_tag
+
+    now = report_dt or datetime.now()
+    wd = "一二三四五六日"[now.weekday()]
+    date_display = now.strftime("%Y/%m/%d")
+    date_iso = now.strftime("%Y-%m-%d")
+
+    bias = night["bias"] if night else "flat"
+    tag = tailwind_tag(bias)
+    guidance = bias_guidance(bias)
+    big = CONFIG.get("night_gap_big", 1.5)
+    small = CONFIG.get("night_gap_small", 0.5)
+
+    # 夜盤總覽區塊
+    if night:
+        pct = float(night.get("pct", 0.0))
+        spread = float(night.get("spread", 0.0))
+        pct_cls = "up" if pct > 0 else ("down" if pct < 0 else "flat")
+        sent_cls = "bull" if bias == "bull" else ("bear" if bias == "bear" else "neutral")
+        date_note = (
+            f'<p class="muted footnote">資料時間：{_esc(night.get("date", ""))} 夜盤（合約 {_esc(night.get("contract", "—"))}）</p>'
+            if night.get("date") != date_iso
+            else f'<p class="muted footnote">合約月份：{_esc(night.get("contract", "—"))}</p>'
+        )
+        night_html = (
+            f'<div class="hero-metric">'
+            f'  <div class="hero-pct {pct_cls}">{_esc(night.get("emoji", ""))} {pct:+.2f}%</div>'
+            f'  <div class="hero-sub">台指期夜盤 {spread:+.0f} 點・{_esc(night.get("label", ""))}</div>'
+            f'</div>'
+            f'<div class="stat-grid">'
+            f'  <div class="stat-card"><span>開盤</span><strong>{_fmt_price(night.get("open"))}</strong></div>'
+            f'  <div class="stat-card"><span>最高</span><strong class="up">{_fmt_price(night.get("high"))}</strong></div>'
+            f'  <div class="stat-card"><span>最低</span><strong class="down">{_fmt_price(night.get("low"))}</strong></div>'
+            f'  <div class="stat-card"><span>收盤</span><strong>{_fmt_price(night.get("close"))}</strong></div>'
+            f'</div>'
+            f'<div class="pool-stats">成交量：<strong>{int(night.get("volume") or 0):,}</strong> 口</div>'
+            f'<div class="sentiment {sent_cls}">📈 開盤預判：{_esc(night.get("label", ""))} — {_esc(night.get("direction", ""))}</div>'
+            f'<p class="guidance">↳ {_esc(guidance)}</p>'
+            f'{date_note}'
+        )
+        label = night.get("label", "")
+    else:
+        night_html = (
+            '<div class="sentiment warn">⚠️ 夜盤資料暫時取不到，今日盤前以個股訊號與開盤量價為主</div>'
+            f'<p class="guidance">↳ {_esc(guidance)}</p>'
+        )
+        label = ""
+
+    # 昨日訊號 × 夜盤對照（完整清單）
+    actionable = [
+        s for s in signals
+        if str(s.get("action", "")).upper() in ("BUY", "WATCH")
+    ]
+    base_url = (
+        daily_report_base_url
+        if daily_report_base_url is not None
+        else os.environ.get("REPORT_WORKER_URL", "")
+    ).strip().rstrip("/")
+
+    if actionable:
+        latest_day = str(actionable[0].get("date", ""))
+        batch = [s for s in actionable if str(s.get("date", "")) == latest_day]
+        buys = [s for s in batch if str(s.get("action", "")).upper() == "BUY"]
+        watches = [s for s in batch if str(s.get("action", "")).upper() == "WATCH"]
+        cards = []
+        for s in buys + watches:
+            act = str(s.get("action", "")).upper()
+            cls = "buy" if act == "BUY" else "watch"
+            tech_sig = str(s.get("tech_signals", "") or "").strip()
+            risk_note = str(s.get("risk_notes", "") or "").strip()
+            sig_html = (
+                f'<div class="tags-row">'
+                + "".join(f'<span class="tag">{_esc(x.strip())}</span>' for x in tech_sig.split(",") if x.strip())
+                + "</div>"
+                if tech_sig
+                else ""
+            )
+            risk_html = f'<div class="risk-note">⚠️ {_esc(risk_note)}</div>' if risk_note else ""
+            cards.append(
+                f'<article class="stock-card {cls}">'
+                f'  <div class="card-top">'
+                f'    <div>'
+                f'      <span class="action-pill {cls}">{_esc(act)}</span>'
+                f'      <h3>{_esc(s.get("stock_id", ""))} {_esc(s.get("name", ""))}</h3>'
+                f'    </div>'
+                f'    <div class="score-box"><span class="score-num">{_esc(s.get("signal_score", "—"))}</span><span class="score-lbl">分</span></div>'
+                f'  </div>'
+                f'  <div class="metrics-row">'
+                f'    <span class="chip">{_esc(tag)}</span>'
+                f'    <span class="chip">勝率 {_fmt_sheet_winrate(s.get("winrate"))} ({_esc(s.get("samples", 0))}次)</span>'
+                f'    <span class="chip">風報比 1:{_esc(s.get("rr_ratio", "—"))}</span>'
+                f'  </div>'
+                f'  <div class="plan-box">'
+                f'    <div><span>參考進場</span><strong>{_fmt_price(s.get("entry_price"))}</strong></div>'
+                f'    <div><span>停損價</span><strong class="down">{_fmt_price(s.get("stop_loss_price"))}</strong></div>'
+                f'    <div><span>目標價</span><strong class="up">{_fmt_price(s.get("target_price"))}</strong></div>'
+                f'    <div><span>建議部位</span><strong>{_esc(s.get("position_pct", "—"))}%</strong></div>'
+                f'  </div>'
+                f'  {sig_html}'
+                f'  {risk_html}'
+                f'</article>'
+            )
+        daily_link_html = ""
+        if base_url and len(latest_day) == 10 and latest_day[4] == "-" and latest_day[7] == "-":
+            daily_link_html = (
+                f'<p class="link-row"><a href="{_esc(base_url)}/r/{_esc(latest_day)}">'
+                f'查看 {_esc(latest_day)} 收盤選股完整報告 →</a></p>'
+            )
+        signals_section = (
+            f'<h2>📋 昨日訊號 × 夜盤對照（{_esc(latest_day)}）</h2>'
+            f'<p class="muted summary-line">BUY {len(buys)} 檔・WATCH {len(watches)} 檔・全部顯示</p>'
+            + "\n".join(cards)
+            + daily_link_html
+        )
+    else:
+        signals_section = (
+            '<h2>📋 昨日訊號 × 夜盤對照</h2>'
+            '<p class="empty">昨日無 BUY/WATCH 訊號（或尚未跑過選股）</p>'
+        )
+
+    def _band_cls(name: str) -> str:
+        return "band-active" if name == label else ""
+
+    return f"""<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>夜盤盤前快報 {_esc(date_display)}</title>
+<style>
+  :root {{
+    --bg: #f4f6f9;
+    --surface: #ffffff;
+    --surface-soft: #f8fafc;
+    --text: #111827;
+    --muted: #64748b;
+    --border: #e2e8f0;
+    --up: #dc2626;
+    --down: #16a34a;
+    --buy: #059669;
+    --buy-bg: #ecfdf5;
+    --watch: #d97706;
+    --watch-bg: #fffbeb;
+    --danger: #b91c1c;
+    --danger-bg: #fef2f2;
+    --accent: #2563eb;
+  }}
+  @media (prefers-color-scheme: dark) {{
+    :root {{
+      --bg: #0f172a;
+      --surface: #1e293b;
+      --surface-soft: #0f172a;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --border: #334155;
+      --up: #f87171;
+      --down: #4ade80;
+      --buy: #34d399;
+      --buy-bg: rgba(16, 185, 129, 0.14);
+      --watch: #fbbf24;
+      --watch-bg: rgba(245, 158, 11, 0.14);
+      --danger: #f87171;
+      --danger-bg: rgba(239, 68, 68, 0.15);
+      --accent: #60a5fa;
+    }}
+  }}
+  * {{ box-sizing: border-box; }}
+  body {{
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang TC", "Noto Sans TC", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.55;
+  }}
+  .wrap {{ max-width: 720px; margin: 0 auto; padding: 16px 14px 40px; }}
+  header, .panel {{
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 16px;
+    margin-bottom: 14px;
+  }}
+  h1 {{ margin: 0 0 10px; font-size: 20px; }}
+  h2 {{ margin: 0 0 10px; font-size: 16px; }}
+  h3 {{ display: inline; margin: 0; font-size: 16px; }}
+  .hero-metric {{ text-align: center; padding: 8px 0 14px; }}
+  .hero-pct {{ font-size: 32px; font-weight: 800; letter-spacing: -0.02em; }}
+  .hero-sub {{ font-size: 14px; color: var(--muted); margin-top: 2px; }}
+  .stat-grid {{ display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }}
+  .stat-card {{
+    background: var(--surface-soft);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 9px 8px;
+    text-align: center;
+  }}
+  .stat-card span {{ display: block; font-size: 11px; color: var(--muted); }}
+  .stat-card strong {{ font-size: 16px; }}
+  .pool-stats {{ margin-top: 8px; font-size: 13px; color: var(--muted); text-align: center; }}
+  .sentiment {{
+    margin-top: 12px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    font-size: 14px;
+    font-weight: 600;
+    border: 1px solid var(--border);
+    background: var(--surface-soft);
+  }}
+  .sentiment.bull {{ background: var(--buy-bg); color: var(--buy); border-color: transparent; }}
+  .sentiment.warn {{ background: var(--watch-bg); color: var(--watch); border-color: transparent; }}
+  .sentiment.bear {{ background: var(--danger-bg); color: var(--danger); border-color: transparent; }}
+  .guidance {{ margin: 8px 0 0; font-size: 13px; font-weight: 500; }}
+  .summary-line {{ margin: 0 0 12px; font-size: 13px; }}
+  .stock-card {{
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 14px;
+    margin-bottom: 12px;
+    background: var(--surface-soft);
+  }}
+  .stock-card:last-of-type {{ margin-bottom: 0; }}
+  .stock-card.buy {{ border-left: 4px solid var(--buy); }}
+  .stock-card.watch {{ border-left: 4px solid var(--watch); }}
+  .card-top {{ display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 8px; }}
+  .action-pill {{
+    display: inline-block;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 999px;
+    margin-right: 6px;
+    vertical-align: middle;
+  }}
+  .action-pill.buy {{ background: var(--buy-bg); color: var(--buy); }}
+  .action-pill.watch {{ background: var(--watch-bg); color: var(--watch); }}
+  .score-box {{ text-align: right; white-space: nowrap; }}
+  .score-num {{ font-size: 22px; font-weight: 800; }}
+  .score-lbl {{ font-size: 12px; color: var(--muted); margin-left: 2px; }}
+  .metrics-row, .tags-row {{ display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }}
+  .chip, .tag {{
+    font-size: 12px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+  }}
+  .plan-box {{
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+    gap: 8px;
+    margin-bottom: 8px;
+    font-size: 13px;
+  }}
+  .plan-box > div {{
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 6px 8px;
+  }}
+  .plan-box span {{ display: block; font-size: 11px; color: var(--muted); }}
+  .risk-note {{ font-size: 13px; color: var(--watch); margin-top: 4px; }}
+  .link-row {{ margin: 14px 0 0; text-align: center; }}
+  .link-row a {{
+    display: inline-block;
+    padding: 8px 14px;
+    border-radius: 10px;
+    background: var(--surface-soft);
+    border: 1px solid var(--border);
+    color: var(--accent);
+    text-decoration: none;
+    font-size: 13px;
+    font-weight: 600;
+  }}
+  table {{ width: 100%; border-collapse: collapse; font-size: 13px; }}
+  th, td {{ padding: 7px 6px; border-bottom: 1px solid var(--border); text-align: left; }}
+  tr.band-active {{ background: var(--watch-bg); font-weight: 700; }}
+  .up {{ color: var(--up); }}
+  .down {{ color: var(--down); }}
+  .flat, .muted {{ color: var(--muted); }}
+  .empty {{ margin: 0; font-size: 14px; color: var(--muted); }}
+  .footnote {{ font-size: 12px; margin: 8px 0 0; }}
+  footer {{ text-align: center; font-size: 12px; color: var(--muted); margin-top: 18px; }}
+  @media (max-width: 480px) {{ .stat-grid {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }} }}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>🌙 夜盤盤前快報 {_esc(date_display)} (週{wd})</h1>
+    {night_html}
+  </header>
+
+  <section class="panel">
+    {signals_section}
+  </section>
+
+  <section class="panel">
+    <details>
+      <summary style="cursor:pointer;font-weight:600;font-size:14px">📖 夜盤方向分類門檻</summary>
+      <table style="margin-top:8px">
+        <thead><tr><th>區間</th><th>分類</th><th>解讀</th></tr></thead>
+        <tbody>
+          <tr class="{_band_cls('大漲')}"><td>≥ +{big:g}%</td><td>🚀 大漲</td><td>順風，留意開高走低</td></tr>
+          <tr class="{_band_cls('小漲')}"><td>+{small:g}% ~ +{big:g}%</td><td>🟢 小漲</td><td>偏多，看強勢股表態</td></tr>
+          <tr class="{_band_cls('平盤')}"><td>-{small:g}% ~ +{small:g}%</td><td>⚪ 平盤</td><td>中性，開盤看量價</td></tr>
+          <tr class="{_band_cls('小跌')}"><td>-{big:g}% ~ -{small:g}%</td><td>🟠 小跌</td><td>逆風，等止穩再進</td></tr>
+          <tr class="{_band_cls('大跌')}"><td>≤ -{big:g}%</td><td>🔴 大跌</td><td>重挫，嚴設停損觀望</td></tr>
+        </tbody>
+      </table>
+    </details>
+  </section>
+
+  <footer>夜盤僅領先參考，開盤後仍以實際量價為準；投資決策請自行判斷</footer>
+</div>
+</body>
+</html>
+"""

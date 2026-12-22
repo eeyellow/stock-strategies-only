@@ -8,7 +8,7 @@
 
 import os
 import sys
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 try:
     from dotenv import load_dotenv
@@ -19,11 +19,17 @@ except ImportError:
 from stock_strategies.night_session import get_night_session
 from stock_strategies.sheet import read_latest_signals
 from stock_strategies.notify import (
-    format_premarket,
+    format_premarket_summary,
     has_line_config,
     has_telegram_config,
     send_notifications,
 )
+from stock_strategies.report import (
+    render_premarket_report_html,
+    upload_daily_report,
+)
+
+TW_TZ = timezone(timedelta(hours=8))
 
 
 REQUIRED_ENV = [
@@ -60,9 +66,26 @@ def main():
         signals = []
     print(f"  → {len(signals)} 筆")
 
-    # 3. 發送盤前快報（LINE / Telegram）
+    # 3. 產生完整 HTML 報告並上傳取得連結（失敗或未設定時略過連結，不影響推播）
+    now_tw = datetime.now(TW_TZ)
+    report_html = render_premarket_report_html(night, signals, report_dt=now_tw)
+    report_url = upload_daily_report(
+        report_html,
+        date_str=now_tw.strftime("%Y-%m-%d"),
+        report_type="premarket",
+    )
+    if report_url:
+        print(f"  → 完整盤前報告已上傳: {report_url}")
+
+    # 4. 發送精簡盤前快報（LINE / Telegram）
     print("發送盤前快報...")
-    send_notifications([format_premarket(night, signals)])
+    summary = format_premarket_summary(
+        night,
+        signals,
+        report_url=report_url,
+        report_dt=now_tw,
+    )
+    send_notifications([summary])
     print("✅ 完成")
 
 

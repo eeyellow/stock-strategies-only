@@ -621,6 +621,62 @@ def format_premarket(night: dict | None, signals: list[dict]) -> str:
     return "\n".join(lines)
 
 
+def format_premarket_summary(
+    night: dict | None,
+    signals: list[dict],
+    report_url: str | None = None,
+    report_dt: datetime | None = None,
+) -> str:
+    """產生單則精簡版 08:00 夜盤盤前快報（附完整 HTML 報告連結）。"""
+    from .night_session import tailwind_tag
+
+    today = report_dt or datetime.now()
+    wd = "一二三四五六日"[today.weekday()]
+    lines = [f"🌙 *盤前快報* {today.strftime('%Y/%m/%d')} (週{wd})"]
+
+    if night:
+        lines.append(
+            f"{night['emoji']} 台指期夜盤 *{night['pct']:+.2f}%*"
+            f"（{night['spread']:+.0f} 點・{night['label']}）"
+        )
+        lines.append(f"預判：{night['direction']}")
+        if night.get("date") != today.strftime("%Y-%m-%d"):
+            lines.append(f"_（資料：{night['date']} 夜盤）_")
+    else:
+        lines.append("⚠️ 夜盤資料暫時取不到，請留意開盤量價")
+
+    bias = night["bias"] if night else "flat"
+    tag = tailwind_tag(bias).replace("夜盤", "")
+    actionable = [
+        s for s in signals
+        if str(s.get("action", "")).upper() in ("BUY", "WATCH")
+    ]
+    lines.append("")
+    if actionable:
+        latest_day = actionable[0].get("date", "")
+        batch = [s for s in actionable if s.get("date", "") == latest_day]
+        buys = [s for s in batch if str(s["action"]).upper() == "BUY"]
+        watches = [s for s in batch if str(s["action"]).upper() == "WATCH"]
+        lines.append(f"📋 昨日訊號：BUY {len(buys)}・WATCH {len(watches)}（{latest_day}）")
+        preview = buys + watches[:3] if buys else watches[:3]
+        for s in preview:
+            act = str(s["action"]).upper()
+            dot = "🟢" if act == "BUY" else "🟡"
+            lines.append(
+                f"{dot} {s.get('stock_id', '')} {s.get('name', '')} "
+                f"({s.get('signal_score', '')}分) · {tag}"
+            )
+    else:
+        lines.append("📋 昨日無 BUY/WATCH 訊號")
+
+    if report_url:
+        lines.append("")
+        lines.append("📄 詳細盤前報告（開盤劇本／完整清單）：")
+        lines.append(report_url)
+
+    return "\n".join(lines)
+
+
 def format_message(signals: list[dict]) -> str:
     """向後相容"""
     return format_messages(signals)[0]

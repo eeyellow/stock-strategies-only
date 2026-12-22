@@ -9,8 +9,12 @@ const TIME_TO_WORKFLOW = {
   "30 6": "daily.yml", // UTC 06:30 = 台灣時間 14:30 每日選股報告
 };
 
-const REPORT_DATE_PATH_RE = /^\/r\/(\d{4}-\d{2}-\d{2})$/;
+const REPORT_DATE_PATH_RE = /^\/(r|p)\/(\d{4}-\d{2}-\d{2})$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const REPORT_TYPES = {
+  daily: { keyPrefix: "report", pathPrefix: "r" },
+  premarket: { keyPrefix: "premarket", pathPrefix: "p" },
+};
 
 const HTML_SECURITY_HEADERS = {
   "Content-Type": "text/html; charset=utf-8",
@@ -126,39 +130,44 @@ async function handleReportUpload(request, env, origin) {
 
   const date = typeof payload?.date === "string" ? payload.date.trim() : "";
   const html = typeof payload?.html === "string" ? payload.html : "";
-  if (!DATE_RE.test(date) || !html.trim()) {
-    return jsonResponse({ ok: false, error: "Invalid date or html" }, 400);
+  const type = typeof payload?.type === "string" ? payload.type.trim() : "daily";
+  const typeCfg = Object.hasOwn(REPORT_TYPES, type) ? REPORT_TYPES[type] : null;
+  if (!typeCfg || !DATE_RE.test(date) || !html.trim()) {
+    return jsonResponse({ ok: false, error: "Invalid type, date, or html" }, 400);
   }
 
-  await env.REPORTS_KV.put(`report:${date}`, html, {
+  await env.REPORTS_KV.put(`${typeCfg.keyPrefix}:${date}`, html, {
     expirationTtl: REPORT_TTL_SECONDS,
-    metadata: { date, updatedAt: new Date().toISOString() },
+    metadata: { type, date, updatedAt: new Date().toISOString() },
   });
 
-  const url = `${origin}/r/${date}`;
+  const url = `${origin}/${typeCfg.pathPrefix}/${date}`;
   console.log(
     JSON.stringify({
       event: "report_uploaded",
+      type,
       date,
       bytes: new TextEncoder().encode(html).byteLength,
     })
   );
-  return jsonResponse({ ok: true, id: date, url }, 201);
+  return jsonResponse({ ok: true, id: date, type, url }, 201);
 }
 
-async function handleReportView(date, env) {
+async function handleReportView(pathPrefix, date, env) {
   if (!env.REPORTS_KV) {
     return new Response("Service Unavailable", { status: 503 });
   }
-  const html = await env.REPORTS_KV.get(`report:${date}`);
+  const type = pathPrefix === "p" ? "premarket" : "daily";
+  const keyPrefix = REPORT_TYPES[type].keyPrefix;
+  const html = await env.REPORTS_KV.get(`${keyPrefix}:${date}`);
   if (html === null) {
-    console.log(JSON.stringify({ event: "report_not_found", date }));
+    console.log(JSON.stringify({ event: "report_not_found", type, date }));
     return new Response(
       '<!DOCTYPE html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>找不到報告</title></head><body style="font-family:sans-serif;padding:40px 20px;text-align:center"><h2>找不到報告或已過期</h2><p>報告保留 90 天，請確認連結是否正確。</p></body></html>',
       { status: 404, headers: HTML_SECURITY_HEADERS }
     );
   }
-  console.log(JSON.stringify({ event: "report_viewed", date }));
+  console.log(JSON.stringify({ event: "report_viewed", type, date }));
   return new Response(html, { status: 200, headers: HTML_SECURITY_HEADERS });
 }
 
@@ -236,7 +245,7 @@ export default {
     if (request.method === "GET") {
       const dateMatch = REPORT_DATE_PATH_RE.exec(url.pathname);
       if (dateMatch) {
-        return handleReportView(dateMatch[1], env);
+        return handleReportView(dateMatch[1], dateMatch[2], env);
       }
     }
 

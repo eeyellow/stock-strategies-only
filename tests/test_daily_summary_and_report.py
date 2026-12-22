@@ -220,3 +220,75 @@ def test_upload_daily_report_returns_none_on_http_error(monkeypatch):
     monkeypatch.setattr(report.requests, "put", fake_put)
 
     assert report.upload_daily_report("<h1>Hi</h1>", "2026-12-22") is None
+
+
+def test_upload_premarket_report_sends_type_field(monkeypatch):
+    captured = {}
+
+    def fake_put(url, headers=None, json=None, timeout=None):
+        captured["json"] = json
+        return SimpleNamespace(
+            ok=True,
+            status_code=201,
+            text="{}",
+            json=lambda: {"ok": True, "url": "https://example.workers.dev/p/2026-12-23"},
+        )
+
+    monkeypatch.setenv("REPORT_WORKER_URL", "https://example.workers.dev")
+    monkeypatch.setenv("REPORT_UPLOAD_TOKEN", "secret-tok")
+    monkeypatch.setattr(report.requests, "put", fake_put)
+
+    url = report.upload_daily_report("<h1>PM</h1>", "2026-12-23", report_type="premarket")
+    assert url == "https://example.workers.dev/p/2026-12-23"
+    assert captured["json"] == {"date": "2026-12-23", "html": "<h1>PM</h1>", "type": "premarket"}
+
+
+def test_format_premarket_summary_and_html():
+    from datetime import datetime
+
+    night = {
+        "date": "2026-12-23",
+        "contract": "202701",
+        "open": 38600,
+        "high": 38900,
+        "low": 38450,
+        "close": 38820,
+        "spread": 220,
+        "pct": 0.57,
+        "volume": 51234,
+        "label": "小漲",
+        "emoji": "🟢",
+        "bias": "bull",
+        "direction": "今日開盤偏多，可留意強勢股表態",
+    }
+    sheet_signals = [
+        {"date": "2026-12-22", "stock_id": "2330", "name": "台積電", "action": "WATCH", "signal_score": 77.8, "entry_price": 2195, "stop_loss_price": 2019.4, "target_price": 2414.5, "rr_ratio": 1.25, "position_pct": 20, "winrate": 0.73, "samples": 211, "tech_signals": "KD黃金交叉", "risk_notes": "大盤跌破月線"},
+        {"date": "2026-12-22", "stock_id": "00981A", "name": "主動統一台股增長", "action": "WATCH", "signal_score": 64.4, "entry_price": 21.16, "stop_loss_price": 19.47, "target_price": 23.28, "rr_ratio": 1.25, "position_pct": 20, "winrate": 0, "samples": 93, "tech_signals": "", "risk_notes": ""},
+        {"date": "2026-12-22", "stock_id": "2855", "name": "統一證", "action": "WATCH", "signal_score": 53.9, "entry_price": 48.85, "stop_loss_price": 44.94, "target_price": 53.74, "rr_ratio": 1.25, "position_pct": 20, "winrate": "", "samples": 0, "tech_signals": "", "risk_notes": ""},
+        {"date": "2026-12-22", "stock_id": "1528", "name": "恩德", "action": "WATCH", "signal_score": 51.5, "entry_price": 19.9, "stop_loss_price": 18.31, "target_price": 21.89, "rr_ratio": 1.25, "position_pct": 20, "winrate": 0.54, "samples": 205, "tech_signals": "", "risk_notes": ""},
+    ]
+    dt = datetime(2026, 12, 23, 8, 0)
+    summary = notify.format_premarket_summary(
+        night,
+        sheet_signals,
+        report_url="https://stock-cron-trigger.eeyellow.workers.dev/p/2026-12-23",
+        report_dt=dt,
+    )
+    assert "盤前快報* 2026/12/23 (週三)" in summary
+    assert "+0.57%" in summary
+    assert "2330 台積電" in summary
+    assert "1528" not in summary
+    assert "https://stock-cron-trigger.eeyellow.workers.dev/p/2026-12-23" in summary
+
+    doc = report.render_premarket_report_html(
+        night,
+        sheet_signals,
+        report_dt=dt,
+        daily_report_base_url="https://stock-cron-trigger.eeyellow.workers.dev",
+    )
+    assert "夜盤盤前快報 2026/12/23 (週三)" in doc
+    assert "1528 恩德" in doc
+    assert "勝率 0%" in doc
+    assert "勝率 N/A" in doc
+    assert "https://stock-cron-trigger.eeyellow.workers.dev/r/2026-12-22" in doc
+
