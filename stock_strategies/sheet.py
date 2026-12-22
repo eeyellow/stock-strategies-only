@@ -33,6 +33,7 @@ LEGACY_SHEET_NAMES = {
 # ── 下拉選單資料來源分頁 ──
 LOOKUP_STOCKS = "_台股清單"
 LOOKUP_CATEGORIES = "_類股清單"
+LOOKUP_STRATEGIES = "_策略清單"
 LOOKUP_ENABLED = "_啟用狀態"
 LOOKUP_HOLDING_STATUS = "_持股狀態"
 LOOKUP_SIGNAL_ACTIONS = "_訊號類型"
@@ -57,6 +58,7 @@ WATCHLIST_HEADER_MAP: dict[str, str] = {
     "name": "股票名稱",
     "category": "類股分類",
     "enabled": "啟用狀態",
+    "strategy": "採用策略",
 }
 
 SIGNALS_HEADER_MAP: dict[str, str] = {
@@ -229,7 +231,7 @@ def append_signals(signals: list[dict]):
     ws.append_rows(rows)
 
 
-def add_to_watchlist(stock_id: str, name: str = "", category: str = "") -> dict:
+def add_to_watchlist(stock_id: str, name: str = "", category: str = "", strategy: str = "") -> dict:
     """新增一檔股票到『觀察清單』（相容中英文表頭與狀態值）。"""
     sh = get_gsheet()
     ws = _get_worksheet(sh, SHEET_WATCHLIST)
@@ -240,6 +242,7 @@ def add_to_watchlist(stock_id: str, name: str = "", category: str = "") -> dict:
     name_idx = _find_header_index(headers, WATCHLIST_HEADER_MAP["name"], "name")
     cat_idx = _find_header_index(headers, WATCHLIST_HEADER_MAP["category"], "category")
     en_idx = _find_header_index(headers, WATCHLIST_HEADER_MAP["enabled"], "enabled")
+    strat_idx = _find_header_index(headers, WATCHLIST_HEADER_MAP["strategy"], "strategy")
     if (sid_idx is None and label_idx is None) or en_idx is None:
         return {"status": "invalid_headers"}
 
@@ -271,6 +274,8 @@ def add_to_watchlist(stock_id: str, name: str = "", category: str = "") -> dict:
         if cat_idx is not None:
             new_row[cat_idx] = category
     new_row[en_idx] = ENABLED_TRUE
+    if strat_idx is not None and strategy:
+        new_row[strat_idx] = strategy
     ws.append_row(new_row)
     return {"status": "added", "stock_id": stock_id, "name": name}
 

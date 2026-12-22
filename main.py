@@ -27,6 +27,7 @@ from stock_strategies.sheet import (
     write_performance,
 )
 from stock_strategies.evaluate import evaluate
+from stock_strategies.loader import list_strategies
 from stock_strategies.holdings import evaluate_holdings, holdings_summary
 from stock_strategies.notify import (
     format_daily_summary,
@@ -64,13 +65,29 @@ def main():
     night_note = night_filter_note(night)
     print(f"  → {night_note}")
 
+    # 2c. 載入策略庫（供觀察清單逐檔指定採用策略）
+    valid_strategies = [s for s in list_strategies() if "error" not in s and "params" in s]
+    strat_by_id = {s["id"]: s for s in valid_strategies}
+    strat_by_name = {s["name"]: s for s in valid_strategies}
+    default_strategy = strat_by_id.get("default")
+    print(f"已載入 {len(valid_strategies)} 組策略")
+
     # 3. 個股評分
     results = []
     for i, row in enumerate(watchlist, 1):
         sid = str(row["stock_id"])
         name = row.get("name", "")
-        print(f"[{i}/{len(watchlist)}] {sid} {name}")
-        r = evaluate(sid, name)
+        raw_strategy = str(row.get("strategy", "") or "").strip()
+        selected_strategy = (
+            strat_by_name.get(raw_strategy)
+            or strat_by_id.get(raw_strategy)
+            or default_strategy
+        )
+        if raw_strategy and selected_strategy is default_strategy and raw_strategy not in ("default", (default_strategy or {}).get("name")):
+            print(f"  ⚠️ {sid} 找不到策略「{raw_strategy}」，改用預設策略", file=sys.stderr)
+        strat_label = (selected_strategy or {}).get("name", "預設策略")
+        print(f"[{i}/{len(watchlist)}] {sid} {name} [{strat_label}]")
+        r = evaluate(sid, name, strategy=selected_strategy)
         if r:
             results.append(r)
         time.sleep(0.6)

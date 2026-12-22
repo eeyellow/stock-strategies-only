@@ -27,6 +27,11 @@ def evaluate(stock_id: str, name: str, strategy: dict | None = None) -> Optional
         "name": name,
         "date": datetime.now().strftime("%Y-%m-%d"),
         "strategy_id": (strategy or {}).get("id", "default"),
+        "strategy_name": (strategy or {}).get("name", "預設策略"),
+        "stop_loss_pct": round(params["stop_loss"] * 100, 1),
+        "target_pct": round(params["target_return"] * 100, 1),
+        "hold_days": int(params["hold_days"]),
+        "market_filter_enabled": bool(params.get("market_filter_enabled", True)),
         "risk_notes": [],
     }
 

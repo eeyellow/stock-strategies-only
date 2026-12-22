@@ -32,12 +32,12 @@ def get_market_state(ma_period: int = 20) -> dict:
 
 
 def apply_market_filter(results: list[dict], market: dict) -> int:
-    """若空頭，把 BUY 降為 WATCH。回傳被降級的數量。"""
+    """若空頭，把啟用大盤濾鏡的 BUY 降為 WATCH。回傳被降級的數量。"""
     if market.get("bullish", True):
         return 0
     downgraded = 0
     for r in results:
-        if r.get("action") == "BUY":
+        if r.get("action") == "BUY" and r.get("market_filter_enabled", True):
             r["action"] = "WATCH"
             r.setdefault("risk_notes", []).append("大盤跌破月線，自動降為 WATCH")
             downgraded += 1

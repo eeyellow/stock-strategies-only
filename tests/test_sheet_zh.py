@@ -249,6 +249,64 @@ def test_add_to_watchlist_writes_stock_label_only_when_combo_column_exists(monke
         [sheet.WATCHLIST_HEADERS],
     )
     monkeypatch.setattr(sheet, "get_gsheet", lambda: _FakeSpreadsheet([ws]))
-    res = sheet.add_to_watchlist("2330", "台積電", "AI")
+    res = sheet.add_to_watchlist("2330", "台積電", "AI", strategy="保守型策略 (高門檻 + 嚴停損)")
     assert res["status"] == "added"
-    assert ws._values[1] == ["2330 台積電", "", "", "", "啟用"]
+    assert ws._values[1] == ["2330 台積電", "", "", "", "啟用", "保守型策略 (高門檻 + 嚴停損)"]
+
+
+def test_build_strategy_rows_and_per_stock_strategy_display():
+    from scripts.sync_strategies import build_strategy_rows
+    from stock_strategies import market, notify, report
+
+    strategies = [
+        {"id": "broken", "error": "invalid"},
+        {
+            "id": "conservative",
+            "name": "保守型策略",
+            "source": "default",
+            "description": "strict",
+            "params": {"stop_loss": 0.05, "target_return": 0.08, "hold_days": 15},
+        },
+        {
+            "id": "default",
+            "name": "預設策略",
+            "source": "default",
+            "description": "base",
+            "params": {"stop_loss": 0.08, "target_return": 0.10, "hold_days": 20},
+        },
+    ]
+    rows = build_strategy_rows(strategies)
+    assert [r[1] for r in rows] == ["default", "conservative"]
+    assert rows[1][4:] == [5.0, 8.0, 15]
+
+    # market filter skips stocks whose strategy disabled market_filter_enabled
+    results = [
+        {"stock_id": "2330", "action": "BUY", "market_filter_enabled": True, "risk_notes": []},
+        {"stock_id": "2002", "action": "BUY", "market_filter_enabled": False, "risk_notes": []},
+    ]
+    assert market.apply_market_filter(results, {"bullish": False}) == 1
+    assert results[0]["action"] == "WATCH"
+    assert results[1]["action"] == "BUY"
+
+    card_stock = {
+        "stock_id": "2330",
+        "name": "台積電",
+        "action": "BUY",
+        "signal_score": 78.0,
+        "strategy_id": "conservative",
+        "strategy_name": "保守型策略",
+        "stop_loss_pct": 5.0,
+        "target_pct": 8.0,
+        "entry_price": 2000,
+        "stop_loss_price": 1900,
+        "target_price": 2160,
+        "risk_reward_ratio": 1.6,
+        "position_size_pct": 20.0,
+        "components": {"fundamental_pass": True, "tech_score": 75, "backtest_winrate": 0.7, "backtest_samples": 30},
+    }
+    msg = notify.format_daily_summary([card_stock], report_date="2026/12/23")
+    assert "保守型策略" in msg
+    doc = report.render_daily_report_html([card_stock], report_date="2026/12/23")
+    assert "策略 保守型策略" in doc
+    assert "停損 (-5%)" in doc
+    assert "目標 (+8%)" in doc

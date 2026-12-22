@@ -369,8 +369,12 @@ def _render_daily_stock_card(s: dict, badge_cls: str, reason_label: str) -> str:
         items = "".join(f"<li>{_esc(n)}</li>" for n in s["risk_notes"])
         risks_html = f'<ul class="risk-list">{items}</ul>'
 
-    sl_pct = int(round(CONFIG["stop_loss"] * 100))
-    tp_pct = int(round(CONFIG["target_return"] * 100))
+    sl_pct = _esc_price(s.get("stop_loss_pct") if s.get("stop_loss_pct") is not None else round(CONFIG["stop_loss"] * 100))
+    tp_pct = _esc_price(s.get("target_pct") if s.get("target_pct") is not None else round(CONFIG["target_return"] * 100))
+    strategy_chip = (
+        f'<span class="chip">策略 {_esc(s["strategy_name"])}</span>'
+        if s.get("strategy_name") else ""
+    )
 
     return (
         f'<article class="stock-card {badge_cls}">'
@@ -393,6 +397,7 @@ def _render_daily_stock_card(s: dict, badge_cls: str, reason_label: str) -> str:
         f'    {fund_chip}'
         f'    <span class="chip">技術分 {_esc(c.get("tech_score", "N/A"))}</span>'
         f'    <span class="chip">勝率 {_esc_winrate(c.get("backtest_winrate"))} ({_esc(c.get("backtest_samples", 0))}次)</span>'
+        f'    {strategy_chip}'
         f'  </div>'
         f'  {signals_html}'
         f'  {risks_html}'
@@ -488,7 +493,7 @@ def _render_perf_section(stats: dict | None) -> str:
         f'    <div class="stat-card"><span>T+20 平均報酬</span><strong class="{_pct_class(stats.get("avg_t20"))}">{_esc(stats.get("avg_t20"))}%</strong></div>'
         f'    <div class="stat-card"><span>停利 (+{tp_pct}%) / 停損 (-{sl_pct}%)</span><strong>{_esc(stats.get("hit_target"))} / {_esc(stats.get("hit_stop"))}</strong></div>'
         '  </div>'
-        '  <p class="muted footnote">完整紀錄見 Google Sheet『Performance』分頁</p>'
+        '  <p class="muted footnote">完整紀錄見 Google Sheet『績效追蹤』分頁</p>'
         '</section>'
     )
 
