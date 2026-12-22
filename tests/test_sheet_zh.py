@@ -168,7 +168,8 @@ def test_write_performance_uses_zh_headers(monkeypatch):
     ws = ss.worksheet(sheet.SHEET_PERFORMANCE)
     assert ws._values[0] == sheet.PERFORMANCE_HEADERS
     assert ws._values[1][0] == "2026-12-22"
-    assert ws._values[1][-1] == "追蹤中"
+    status_idx = sheet.PERFORMANCE_HEADERS.index("追蹤狀態")
+    assert ws._values[1][status_idx] == "追蹤中"
 
 
 def test_migrate_sheet_zh_renames_creates_lookups_and_sets_dropdowns(monkeypatch):
