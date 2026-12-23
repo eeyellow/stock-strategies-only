@@ -32,6 +32,7 @@ from stock_strategies.datasources import get_index_history
 from stock_strategies.evaluate import evaluate
 from stock_strategies.loader import list_strategies
 from stock_strategies.holdings import evaluate_holdings, holdings_summary
+from stock_strategies.ml_confidence import score_signals_daily
 from stock_strategies.night_validation import (
     build_night_validation_records,
     summarize_night_validation,
@@ -204,6 +205,19 @@ def main():
     except Exception as e:
         print(f"⚠️ 盤前驗證更新失敗: {e}", file=sys.stderr)
 
+    # 6d. 每日自動重訓與推論：階段二訊號信心機率（重用 parquet 快取，失敗安全降級）
+    print("執行訊號信心機率模型（Purged Walk-Forward）...")
+    ml_summary = None
+    try:
+        ml_summary = score_signals_daily(results, strategy_by_stock_id=strategy_by_stock_id)
+        print(
+            f"  → 狀態 {ml_summary['status']} | 歷史事件 {ml_summary['total_events']} 筆 | "
+            f"OOS {ml_summary['oos_samples']} 筆 | AUC {ml_summary['auc']} | "
+            f"{ml_summary['reason']}"
+        )
+    except Exception as e:
+        print(f"⚠️ 信心機率模型執行失敗（不影響選股結果）: {e}", file=sys.stderr)
+
     # 7. 產生完整 HTML 報告並上傳取得連結（失敗或未設定時略過連結，不影響推播）
     now = tw_now()
     market_for_report = dict(market)
@@ -218,6 +232,7 @@ def main():
         report_date=now.strftime("%Y/%m/%d"),
         holdings=holding_results,
         night_stats=night_stats,
+        ml_summary=ml_summary,
     )
     report_url = upload_daily_report(report_html, date_str=now.strftime("%Y-%m-%d"))
     if report_url:
