@@ -203,6 +203,8 @@ def _compact_one_liner(s: dict) -> str:
     patterns = c.get("volume_patterns") or []
     if patterns:
         parts.append("+".join(patterns[:2]))
+    if s.get("confidence_status") == "active" and s.get("confidence_prob") is not None:
+        parts.append(f"信心{s['confidence_prob']:.0f}%")
     if s.get("strategy_id") not in (None, "", "default") and s.get("strategy_name"):
         parts.append(s["strategy_name"])
     return "｜".join(parts)

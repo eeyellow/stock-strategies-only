@@ -88,6 +88,7 @@ SIGNALS_HEADER_MAP: dict[str, str] = {
     "vol_small_pct": "波動小門檻%",
     "vol_big_pct": "波動大門檻%",
     "atr_pct": "ATR14%",
+    "confidence_prob": "信心機率%",
 }
 
 PERFORMANCE_HEADER_MAP: dict[str, str] = {
@@ -295,6 +296,7 @@ def append_signals(signals: list[dict]):
             vol.get("small_pct", "") if vol.get("small_pct") is not None else "",
             vol.get("big_pct", "") if vol.get("big_pct") is not None else "",
             vol.get("atr_pct", "") if vol.get("atr_pct") is not None else "",
+            s.get("confidence_prob", "") if s.get("confidence_prob") is not None else "",
         ])
     ws.append_rows(rows)
 

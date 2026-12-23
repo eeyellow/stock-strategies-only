@@ -658,7 +658,7 @@
           <div class="lbl">夜盤對 09:00 開盤方向命中率</div>
         </div>
         <div class="kpi">
-          <div class="num" data-count="224" data-suffix="+">0+</div>
+          <div class="num" data-count="232" data-suffix="+">0+</div>
           <div class="lbl">自動化測試（Python + Worker + UI）</div>
         </div>
       </div>
@@ -690,7 +690,7 @@
             <div class="tl-top"><span class="tl-time">14:30 TST（週一～五）</span><span class="pill buy">收盤選股＋監控</span></div>
             <div class="tl-title">📊 逐檔跑各自策略、檢查看盤結果、更新驗證表</div>
             <p class="tl-desc">
-              一次完成 6 件事：① 讀觀察清單（每檔可套用不同策略）② 算大盤 20/60 日線與夜盤動態濾鏡 ③ 個股評分 + ETF 免基本面 + 抓 PE/PB/殖利率/月營收 YoY ④ 更新『績效追蹤』⑤ 檢查『持股監控』出場提醒 ⑥ 自動把今天的盤前預判 vs 實際開收盤寫入『盤前驗證』，最後上傳 HTML 到 <code>/r/YYYY-MM-DD</code> 並推播 1 則重點摘要！
+              一次完成 7 件事：① 讀觀察清單（每檔可套用不同策略）② 算大盤 20/60 日線與夜盤動態濾鏡 ③ 個股評分 + ETF 免基本面 + point-in-time 估值／月營收／三大法人／券資比／外資持股快照 ④ 更新『績效追蹤』含三重障礙首觸障礙 ⑤ 檢查『持股監控』出場提醒 ⑥ 更新『盤前驗證』⑦ 自動重訓純 NumPy 信心機率模型（Purged Walk-Forward 自我把關），上傳 HTML 到 <code>/r/YYYY-MM-DD</code> 並推播 1 則重點摘要！
             </p>
           </button>
           <button class="tl-item" data-slot="sync">
@@ -1489,7 +1489,7 @@ https://stock-cron-trigger.eeyellow.workers.dev/r/2026-12-23`
         ["訊號", "下拉 ← _訊號類型", "BUY / WATCH / SKIP / ERROR"],
         ["綜合分數 / 參考進場價 / 停損 / 目標 / 風報比 / 建議部位%", "自動寫入", "依該股各自策略計算"],
         ["回測勝率 / 樣本數 / 觸發訊號 / 風險註記 / 策略ID", "自動寫入", "含大盤／夜盤降級原因"],
-        ["PE / PB / 殖利率 / 月營收YoY / 三大法人5日淨額 / 券資比 / 外資持股 / 波動門檻", "自動寫入", "point-in-time 快照（自動補齊尾部新欄）"],
+        ["PE / PB / 殖利率 / 月營收YoY / 三大法人5日淨額 / 券資比 / 外資持股 / 波動門檻 / 信心機率%", "自動寫入", "point-in-time 快照＋Walk-Forward 信心機率（自動補齊尾部新欄）"],
       ],
     },
     perf: {

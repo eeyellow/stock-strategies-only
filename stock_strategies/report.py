@@ -397,6 +397,12 @@ def _render_daily_stock_card(s: dict, badge_cls: str, reason_label: str) -> str:
         extra_chips.append(f'<span class="chip">券資比 {_esc_price(c["short_margin_ratio"])}%</span>')
     if c.get("foreign_ratio") is not None:
         extra_chips.append(f'<span class="chip">外資持股 {_esc_price(c["foreign_ratio"])}%</span>')
+    if s.get("confidence_prob") is not None:
+        if s.get("confidence_status") == "active":
+            c_cls = "chip-ok" if s["confidence_prob"] >= 55 else "chip"
+            extra_chips.append(f'<span class="chip {c_cls}">信心機率 {_esc_price(s["confidence_prob"])}%</span>')
+        else:
+            extra_chips.append(f'<span class="chip">信心 {_esc_price(s["confidence_prob"])}% (驗證中)</span>')
     vol = c.get("volatility") or {}
     if vol.get("big_pct") is not None:
         atr_part = f"｜ATR {_esc_price(vol['atr_pct'])}%" if vol.get("atr_pct") is not None else ""
@@ -718,6 +724,37 @@ def _render_night_validation_section(night_stats: dict | None) -> str:
     )
 
 
+def _render_ml_confidence_section(ml_summary: dict | None) -> str:
+    if not ml_summary:
+        return ""
+    status = ml_summary.get("status", "collecting")
+    badge_map = {
+        "active": ("chip-ok", "已通過驗證（啟用中）"),
+        "insufficient_edge": ("chip-bad", "尚未勝過基準（僅供參考）"),
+        "collecting": ("chip", "資料累積中"),
+    }
+    badge_cls, badge_lbl = badge_map.get(status, ("chip", status))
+    f_ret = ml_summary.get("filtered_avg_net_ret")
+    f_ret_html = f"{f_ret:+.2f}%" if f_ret is not None else "—"
+    b_ret = ml_summary.get("base_avg_net_ret")
+    b_ret_html = f"{b_ret:+.2f}%" if b_ret is not None else "—"
+    auc = ml_summary.get("auc")
+    auc_html = f"{auc:.3f}" if auc is not None else "—"
+    return (
+        '<section class="panel">'
+        '  <h2>🤖 訊號信心機率（Purged Walk-Forward 驗證）</h2>'
+        f'  <p class="summary-line"><span class="chip {badge_cls}">{_esc(badge_lbl)}</span> {_esc(ml_summary.get("reason", ""))}</p>'
+        '  <div class="stat-grid">'
+        f'    <div class="stat-card"><span>OOS 驗證事件</span><strong>{_esc(ml_summary.get("oos_samples", 0))} 筆</strong></div>'
+        f'    <div class="stat-card"><span>ROC-AUC</span><strong>{_esc(auc_html)}</strong></div>'
+        f'    <div class="stat-card"><span>未篩選淨報酬</span><strong class="{_pct_class(b_ret)}">{_esc(b_ret_html)}</strong></div>'
+        f'    <div class="stat-card"><span>高信心淨報酬</span><strong class="{_pct_class(f_ret)}">{_esc(f_ret_html)}</strong></div>'
+        '  </div>'
+        f'  <p class="muted footnote">模型：L2 邏輯迴歸（純 NumPy）｜已扣台股來回交易成本 {_esc(ml_summary.get("round_trip_cost_pct", 0.5))}%｜歷史事件共 {_esc(ml_summary.get("total_events", 0))} 筆</p>'
+        '</section>'
+    )
+
+
 def render_daily_report_html(
     signals: list[dict],
     watchlist: list[dict] | None = None,
@@ -727,6 +764,7 @@ def render_daily_report_html(
     report_date: str | None = None,
     holdings: list[dict] | None = None,
     night_stats: dict | None = None,
+    ml_summary: dict | None = None,
 ) -> str:
     """產生手機友善的自包含每日選股完整報告 HTML。"""
     today_display = report_date or tw_now().strftime("%Y/%m/%d")
@@ -823,6 +861,8 @@ def render_daily_report_html(
   </section>
 
   {_render_perf_section(perf_stats)}
+
+  {_render_ml_confidence_section(ml_summary)}
 
   {_render_night_validation_section(night_stats)}
 
