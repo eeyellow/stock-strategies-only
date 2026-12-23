@@ -132,10 +132,16 @@ def test_format_daily_summary_is_concise_and_includes_link():
         night_note="⚪ 昨晚夜盤 -0.03%（平盤・中性），方向中性",
         report_url="https://stock-cron-trigger.eeyellow.workers.dev/r/2026-12-22",
         report_date="2026/12/22",
+        latest_night_val={"predicted_label": "小漲", "night_pct": 0.62, "actual_open_gap_pct": 0.41, "open_hit": "Y"},
+        night_stats={"open_hit_rate": 86.1},
+        ml_summary={"status": "insufficient_edge", "auc": 0.521, "total_events": 180},
     )
     assert "每日選股摘要* 2026/12/22" in msg
     assert "BUY 0・WATCH 5・SKIP 0" in msg
-    assert "2330 台積電" in msg
+    assert "今日盤前驗證：小漲(+0.62%) → 開盤 +0.41% ✅｜累積開盤命中 86.1%" in msg
+    assert "信心模型：驗證中（AUC 0.521，僅供參考）" in msg
+    assert "⏸ *2330 台積電*" in msg
+    assert "含 1 檔 ⏸ 降級候補" in msg
     assert "00981A 主動統一台股增長" in msg
     assert "2855 統一證" in msg
     # WATCH 第 4、5 檔只出現在完整報告裡
@@ -144,6 +150,9 @@ def test_format_daily_summary_is_concise_and_includes_link():
     assert "大盤跌破月線降級" in msg
     assert "縮量柱+低量柱" in msg
     assert "https://stock-cron-trigger.eeyellow.workers.dev/r/2026-12-22" in msg
+    # 送至 LINE 須完整移除 Markdown 符號
+    line_clean = notify._strip_markdown(msg)
+    assert "*" not in line_clean and "_" not in line_clean
 
 
 def test_format_daily_summary_handles_zero_and_missing_winrate():
@@ -277,8 +286,24 @@ def test_format_premarket_summary_and_html():
     assert "盤前快報* 2026/12/23 (週三)" in summary
     assert "+0.57%" in summary
     assert "2330 台積電" in summary
+    assert "參考 2195 / 損 2019.4" in summary
     assert "1528" not in summary
     assert "https://stock-cron-trigger.eeyellow.workers.dev/p/2026-12-23" in summary
+
+    # 夜盤偏弱時：提醒持股停損距離 & 昨日 BUY 等開盤止穩
+    bear_night = {**night, "pct": -1.85, "spread": -710, "label": "大跌", "emoji": "🔴", "bias": "bear", "direction": "夜盤重挫，謹慎觀望"}
+    buy_sigs = [{**sheet_signals[0], "action": "BUY"}, *sheet_signals[1:]]
+    bear_msg = notify.format_premarket_summary(
+        bear_night,
+        buy_sigs,
+        report_dt=dt,
+        holdings=[{"stock_id": "2330", "name": "台積電", "action": "HOLD", "close": 2150, "stop_loss_price": 2019.4, "ret_pct": 2.1}],
+    )
+    assert "夜盤偏弱留意開盤跳空" in bear_msg
+    assert "停損 2019.4（距 -6.1%）" in bear_msg
+    assert "等開盤 15 分鐘止穩再決定" in bear_msg
+    bear_clean = notify._strip_markdown(bear_msg)
+    assert "*" not in bear_clean and "_" not in bear_clean
 
     doc = report.render_premarket_report_html(
         night,

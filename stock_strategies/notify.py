@@ -210,9 +210,17 @@ def _compact_one_liner(s: dict) -> str:
     return "｜".join(parts)
 
 
+def _is_downgraded_watch(s: dict) -> bool:
+    return (
+        str(s.get("action", "")).upper() == "WATCH"
+        and any("自動降為 WATCH" in n for n in s.get("risk_notes", []))
+    )
+
+
 def _format_summary_stock_lines(s: dict) -> list[str]:
+    bullet = "⏸" if _is_downgraded_watch(s) else "•"
     return [
-        f"• *{s['stock_id']} {s['name']}* ({s['signal_score']}分)",
+        f"{bullet} *{s['stock_id']} {s['name']}* ({s['signal_score']}分)",
         f"  參考 {_fmt_num(s.get('entry_price'))} → "
         f"損 {_fmt_num(s.get('stop_loss_price'))} / 標 {_fmt_num(s.get('target_price'))}",
         f"  {_compact_one_liner(s)}",
@@ -233,6 +241,7 @@ def _format_holdings_summary_lines(holdings: list[dict]) -> list[str]:
     lines = [
         f"💼 *持股監控*（{len(holdings)} 檔｜出場 {len(sell_items)}・警示 {len(warn_items)}・續抱 {hold_count}）"
     ]
+    max_reasons = 1 if len(sell_items) + len(warn_items) >= 3 else 2
     for h in (sell_items + warn_items)[:5]:
         act = h.get("action")
         label = "出場" if act == "SELL" else "警示"
@@ -241,10 +250,47 @@ def _format_holdings_summary_lines(holdings: list[dict]) -> list[str]:
         ret_str = f" {ret:+.1f}%" if ret is not None else ""
         pnl = h.get("pnl_amount")
         pnl_str = f" ({pnl:+,.0f})" if pnl is not None else ""
-        reason = "／".join(h.get("reasons", [])[:2]) or "—"
+        raw_reasons = list(h.get("reasons", [])) or list(h.get("warnings", []))
+        reason = "／".join(raw_reasons[:max_reasons]) or "—"
         name = f" {h['name']}" if h.get("name") else ""
         lines.append(f"{icon} *{h['stock_id']}{name}*{ret_str}{pnl_str} → {label}：{reason}")
     return lines
+
+
+def _format_ml_status_line(ml_summary: dict | None) -> str:
+    if not ml_summary:
+        return ""
+    status = ml_summary.get("status", "collecting")
+    auc = ml_summary.get("auc")
+    auc_txt = f"AUC {auc:.3f}" if auc is not None else "AUC —"
+    if status == "active":
+        f_ret = ml_summary.get("filtered_avg_net_ret")
+        ret_txt = f"・高信心淨報酬 {f_ret:+.2f}%" if f_ret is not None else ""
+        return f"🤖 信心模型：啟用中（{auc_txt}{ret_txt}）"
+    if status == "insufficient_edge":
+        return f"🤖 信心模型：驗證中（{auc_txt}，僅供參考）"
+    return f"🤖 信心模型：資料累積中（{ml_summary.get('total_events', 0)} 筆事件）"
+
+
+def _format_daily_night_line(
+    night_note: str | None,
+    latest_night_val: dict | None,
+    night_stats: dict | None,
+) -> str:
+    if latest_night_val:
+        label = latest_night_val.get("predicted_label", "")
+        n_pct = latest_night_val.get("night_pct")
+        gap = latest_night_val.get("actual_open_gap_pct")
+        hit = str(latest_night_val.get("open_hit", "")).upper()
+        hit_icon = "✅" if hit == "Y" else ("❌" if hit == "N" else "➖")
+        n_txt = f"{float(n_pct):+.2f}%" if n_pct is not None else ""
+        gap_txt = f"{float(gap):+.2f}%" if gap is not None else "—"
+        acc_txt = ""
+        if night_stats and night_stats.get("open_hit_rate") is not None:
+            acc_txt = f"｜累積開盤命中 {night_stats['open_hit_rate']}%"
+        dg_txt = "（夜盤大跌已降級）" if (night_note and "降為 WATCH" in night_note) else ""
+        return f"🌙 今日盤前驗證：{label}({n_txt}) → 開盤 {gap_txt} {hit_icon}{acc_txt}{dg_txt}"
+    return f"🌙 {night_note}" if night_note else ""
 
 
 def format_daily_summary(
@@ -254,6 +300,9 @@ def format_daily_summary(
     report_url: str | None = None,
     report_date: str | None = None,
     holdings: list[dict] | None = None,
+    latest_night_val: dict | None = None,
+    night_stats: dict | None = None,
+    ml_summary: dict | None = None,
 ) -> str:
     """產生單則精簡版 14:30 每日選股摘要（附完整 HTML 報告連結）。"""
     buys, watches, skips = group_signals_by_action(signals)
@@ -265,13 +314,19 @@ def format_daily_summary(
         "",
     ]
 
+    meta_lines: list[str] = []
     if market and market.get("note"):
-        lines.append(f"🎯 {market['note']}")
+        meta_lines.append(f"🎯 {market['note']}")
     for extra in (market or {}).get("extra_notes", []):
-        lines.append(f"🎯 {extra}")
-    if night_note:
-        lines.append(f"🌙 {night_note}")
-    if (market and market.get("note")) or night_note:
+        meta_lines.append(f"🎯 {extra}")
+    night_line = _format_daily_night_line(night_note, latest_night_val, night_stats)
+    if night_line:
+        meta_lines.append(night_line)
+    ml_line = _format_ml_status_line(ml_summary)
+    if ml_line:
+        meta_lines.append(ml_line)
+    if meta_lines:
+        lines.extend(meta_lines)
         lines.append("")
 
     holding_lines = _format_holdings_summary_lines(holdings or [])
@@ -290,7 +345,9 @@ def format_daily_summary(
 
     if watches:
         top_watches = watches[:3]
-        lines.append(f"🟡 *WATCH TOP {len(top_watches)}*（共 {len(watches)} 檔）")
+        dg_count = sum(1 for s in top_watches if _is_downgraded_watch(s))
+        hint = f"（含 {dg_count} 檔 ⏸ 降級候補）" if dg_count else ""
+        lines.append(f"🟡 *WATCH TOP {len(top_watches)}*（共 {len(watches)} 檔）{hint}")
         for s in top_watches:
             lines.extend(_format_summary_stock_lines(s))
     else:
@@ -523,11 +580,38 @@ def format_premarket(night: dict | None, signals: list[dict]) -> str:
     return "\n".join(lines)
 
 
+def _format_premarket_holdings_lines(holdings: list[dict], bias: str) -> list[str]:
+    if not holdings:
+        return []
+    if bias == "bear":
+        lines = [f"💼 持股提醒（共 {len(holdings)} 檔｜夜盤偏弱留意開盤跳空）"]
+        for h in holdings[:3]:
+            sid = h.get("stock_id", "")
+            name = f" {h['name']}" if h.get("name") else ""
+            close = h.get("close")
+            stop = h.get("stop_loss_price")
+            ret = h.get("ret_pct")
+            ret_txt = f" {ret:+.1f}%" if ret is not None else ""
+            if close and stop and float(close) > 0:
+                gap_pct = (float(stop) / float(close) - 1) * 100
+                lines.append(f"⚠️ {sid}{name}{ret_txt}｜停損 {_fmt_num(stop)}（距 {gap_pct:+.1f}%）")
+            else:
+                lines.append(f"⚠️ {sid}{name}{ret_txt}")
+        return lines
+
+    sell_n = sum(1 for h in holdings if h.get("action") == "SELL")
+    warn_n = sum(1 for h in holdings if h.get("action") == "WARN")
+    if sell_n or warn_n:
+        return [f"💼 持股監控（{len(holdings)} 檔｜出場 {sell_n}・警示 {warn_n}，留意開盤量價）"]
+    return [f"💼 持股監控：持有 {len(holdings)} 檔（目前皆續抱）"]
+
+
 def format_premarket_summary(
     night: dict | None,
     signals: list[dict],
     report_url: str | None = None,
     report_dt: datetime | None = None,
+    holdings: list[dict] | None = None,
 ) -> str:
     """產生單則精簡版 08:00 夜盤盤前快報（附完整 HTML 報告連結）。"""
     from .night_session import tailwind_tag
@@ -551,6 +635,11 @@ def format_premarket_summary(
         lines.append("⚠️ 夜盤資料暫時取不到，請留意開盤量價")
 
     bias = night["bias"] if night else "flat"
+    hold_lines = _format_premarket_holdings_lines(holdings or [], bias)
+    if hold_lines:
+        lines.append("")
+        lines.extend(hold_lines)
+
     tag = tailwind_tag(bias).replace("夜盤", "")
     latest_day, buys, watches = extract_latest_actionable_batch(signals)
     lines.append("")
@@ -559,11 +648,17 @@ def format_premarket_summary(
         preview = buys + watches[:3] if buys else watches[:3]
         for s in preview:
             act = str(s["action"]).upper()
-            dot = "🟢" if act == "BUY" else "🟡"
+            dot = "🟢" if act == "BUY" else ("⏸" if "自動降為 WATCH" in str(s.get("risk_notes", "")) else "🟡")
             lines.append(
                 f"{dot} {s.get('stock_id', '')} {s.get('name', '')} "
                 f"({s.get('signal_score', '')}分) · {tag}"
             )
+            ep = s.get("entry_price")
+            sl = s.get("stop_loss_price")
+            if ep not in (None, "") or sl not in (None, ""):
+                lines.append(f"   參考 {_fmt_num(ep)} / 損 {_fmt_num(sl)}")
+        if buys and bias == "bear":
+            lines.append("↳ 夜盤偏弱，昨日 BUY 建議等開盤 15 分鐘止穩再決定")
     else:
         lines.append("📋 昨日無 BUY/WATCH 訊號")
 
