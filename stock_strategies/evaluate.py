@@ -6,7 +6,13 @@ import pandas as pd
 
 from .config import CONFIG
 from .data import get_fundamental, get_price_history
-from .datasources import get_month_revenue, get_valuation
+from .datasources import (
+    get_institutional,
+    get_margin,
+    get_month_revenue,
+    get_shareholding,
+    get_valuation,
+)
 from .indicators import add_indicators, tech_score_at
 from .backtest import backtest
 from .volume import detect_patterns, verdict as volume_verdict
@@ -14,41 +20,82 @@ from .loader import merge_params
 from .night_validation import compute_stock_volatility_thresholds
 
 
-def _fetch_supplementary_metrics(stock_id: str) -> dict:
-    """抓取補充用基本面／估值快照（PE/PB/殖利率與最新月營收 YoY），不影響評分公式。
+def _fetch_supplementary_metrics(
+    stock_id: str,
+    as_of: str | None = None,
+    *,
+    is_etf_flag: bool = False,
+) -> dict:
+    """抓取補充用基本面／估值／籌碼快照（point-in-time，不影響 V3.2 規則評分公式）。
 
     未設定 FINMIND_TOKEN（如離線單元測試）或 API 異常時安全回傳空 dict。
+    - 非 ETF：PE / PB / 殖利率、月營收 YoY（以 avail_date <= as_of 過濾）
+    - 全體個股與 ETF：近 5 日三大法人買賣超、券資比、外資持股比例
     """
     if not os.environ.get("FINMIND_TOKEN"):
         return {}
     metrics: dict = {}
-    today = datetime.now()
+    ref_dt = pd.to_datetime(as_of) if as_of else datetime.now()
+
+    if not is_etf_flag:
+        try:
+            val_start = (ref_dt - timedelta(days=90)).strftime("%Y-%m-%d")
+            val_df = get_valuation(stock_id, val_start, as_of=as_of)
+            if not val_df.empty:
+                last = val_df.iloc[-1]
+                if pd.notna(last.get("per")):
+                    metrics["pe"] = round(float(last["per"]), 2)
+                if pd.notna(last.get("pbr")):
+                    metrics["pb"] = round(float(last["pbr"]), 2)
+                if pd.notna(last.get("dividend_yield")):
+                    metrics["dividend_yield"] = round(float(last["dividend_yield"]), 2)
+        except Exception:
+            pass
+
+        try:
+            rev_start = (ref_dt - timedelta(days=540)).strftime("%Y-%m-%d")
+            rev_df = get_month_revenue(stock_id, rev_start, as_of=as_of)
+            if not rev_df.empty:
+                last = rev_df.iloc[-1]
+                if pd.notna(last.get("yoy")):
+                    metrics["revenue_yoy"] = round(float(last["yoy"]) * 100, 1)
+                    metrics["revenue_period"] = (
+                        f"{int(last['revenue_year'])}/{int(last['revenue_month']):02d}"
+                    )
+        except Exception:
+            pass
+
     try:
-        val_start = (today - timedelta(days=90)).strftime("%Y-%m-%d")
-        val_df = get_valuation(stock_id, val_start)
-        if not val_df.empty:
-            last = val_df.iloc[-1]
-            if pd.notna(last.get("per")):
-                metrics["pe"] = round(float(last["per"]), 2)
-            if pd.notna(last.get("pbr")):
-                metrics["pb"] = round(float(last["pbr"]), 2)
-            if pd.notna(last.get("dividend_yield")):
-                metrics["dividend_yield"] = round(float(last["dividend_yield"]), 2)
+        inst_start = (ref_dt - timedelta(days=30)).strftime("%Y-%m-%d")
+        inst_df = get_institutional(stock_id, inst_start, as_of=as_of)
+        if not inst_df.empty:
+            tail5 = inst_df.tail(5)
+            metrics["inst_5d_net"] = int(round(float(pd.to_numeric(tail5["total_net"], errors="coerce").fillna(0).sum())))
+            metrics["foreign_5d_net"] = int(round(float(pd.to_numeric(tail5["foreign_net"], errors="coerce").fillna(0).sum())))
+            metrics["trust_5d_net"] = int(round(float(pd.to_numeric(tail5["trust_net"], errors="coerce").fillna(0).sum())))
     except Exception:
         pass
 
     try:
-        rev_start = (today - timedelta(days=540)).strftime("%Y-%m-%d")
-        rev_df = get_month_revenue(stock_id, rev_start)
-        if not rev_df.empty:
-            last = rev_df.iloc[-1]
-            if pd.notna(last.get("yoy")):
-                metrics["revenue_yoy"] = round(float(last["yoy"]) * 100, 1)
-                metrics["revenue_period"] = (
-                    f"{int(last['revenue_year'])}/{int(last['revenue_month']):02d}"
-                )
+        m_start = (ref_dt - timedelta(days=30)).strftime("%Y-%m-%d")
+        m_df = get_margin(stock_id, m_start, as_of=as_of)
+        if not m_df.empty:
+            ratio = m_df.iloc[-1].get("short_margin_ratio")
+            if pd.notna(ratio):
+                metrics["short_margin_ratio"] = round(float(ratio) * 100, 2)
     except Exception:
         pass
+
+    try:
+        sh_start = (ref_dt - timedelta(days=60)).strftime("%Y-%m-%d")
+        sh_df = get_shareholding(stock_id, sh_start, as_of=as_of)
+        if not sh_df.empty:
+            fr = sh_df.iloc[-1].get("foreign_ratio")
+            if pd.notna(fr):
+                metrics["foreign_ratio"] = round(float(fr), 2)
+    except Exception:
+        pass
+
     return metrics
 
 
@@ -191,8 +238,18 @@ def evaluate(stock_id: str, name: str, strategy: dict | None = None) -> Optional
         above_ma20 = latest["close"] > latest["ma20"] if pd.notna(latest["ma20"]) else False
         above_ma60 = latest["close"] > latest["ma60"] if pd.notna(latest["ma60"]) else False
 
-        supplementary = {} if etf else _fetch_supplementary_metrics(stock_id)
+        as_of_str = result["date"]
+        supplementary = _fetch_supplementary_metrics(stock_id, as_of=as_of_str, is_etf_flag=etf)
         volatility = compute_stock_volatility_thresholds(px)
+        data_quality = {
+            "price_rows": int(len(px)),
+            "has_fundamental": True if etf else bool(len(eps_vals) >= 2 and len(roe_vals) >= 2),
+            "has_valuation": supplementary.get("pe") is not None or supplementary.get("pb") is not None,
+            "has_revenue": supplementary.get("revenue_yoy") is not None,
+            "has_inst": supplementary.get("inst_5d_net") is not None,
+            "has_margin": supplementary.get("short_margin_ratio") is not None,
+            "has_shareholding": supplementary.get("foreign_ratio") is not None,
+        }
 
         result.update({
             "action": action,
@@ -204,6 +261,7 @@ def evaluate(stock_id: str, name: str, strategy: dict | None = None) -> Optional
                 "roe_min": min(roe_vals) if roe_vals else None,
                 **supplementary,
                 "volatility": volatility,
+                "data_quality": data_quality,
                 "tech_score": tech_score,
                 "tech_signals": ts["signals"],
                 "backtest_winrate": winrate,

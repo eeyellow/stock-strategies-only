@@ -21,6 +21,14 @@ jobs:
       - name: Install deps
         run: uv sync
 
+      - name: Restore FinMind parquet cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/finmind
+          key: finmind-cache-${{ github.run_id }}
+          restore-keys: |
+            finmind-cache-
+
       - name: Run signal engine
         env:
           FINMIND_TOKEN: ${{ secrets.FINMIND_TOKEN }}
@@ -33,3 +41,10 @@ jobs:
           REPORT_WORKER_URL: ${{ secrets.REPORT_WORKER_URL }}
           REPORT_UPLOAD_TOKEN: ${{ secrets.REPORT_UPLOAD_TOKEN }}
         run: uv run python main.py
+
+      - name: Save updated FinMind parquet cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .cache/finmind
+          key: finmind-cache-${{ github.run_id }}
