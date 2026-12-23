@@ -206,7 +206,16 @@ def test_performance_legacy_fallback_dedup_and_sticky_flags(monkeypatch):
 
     # summary 對只有 t20_ret 的舊完成紀錄仍能統計
     stats = performance.summary([{"status": "完成", "t20_ret": 5.0, "hit_target": "Y", "hit_stop": "N"}])
-    assert stats == {"count": 1, "winrate_t20": 100.0, "avg_t20": 5.0, "hit_target": 1, "hit_stop": 0}
+    assert stats == {
+        "count": 1,
+        "winrate_t20": 100.0,
+        "avg_t20": 5.0,
+        "hit_target": 1,
+        "hit_stop": 0,
+        "first_tp": 0,
+        "first_sl": 0,
+        "first_timeout": 0,
+    }
     assert performance.summary([])["count"] == 0
 
 
