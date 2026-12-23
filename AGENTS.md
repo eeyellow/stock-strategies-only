@@ -29,9 +29,32 @@
    - 確認所有 `document.getElementById("...")` 引用的 ID 都存在於 HTML 中，且主要標籤（`section`、`div`、`script`、`style`、`svg`）成對完整。
    - 確認無新增外部 CDN / `http(s)` `src` 或 `href` 引用。
 
-## 2. 其他工作守則
+## 2. 領域契約與高風險規則
 
+- **無前視偏差（Point-in-time）與夜盤對齊**：
+  - 動態波動門檻（夜盤 250 日／個股 120 日）計算時必須**嚴格排除當日**，不可使用全期間統計。
+  - `TaiwanFuturesDaily` 夜盤與 `TAIEX` 採**同日 `lag=0`** 對齊（排除價差單、取最大量近月）；時區統一台灣 `UTC+8`。
+- **一檔一策略與 ETF 特例**：
+  - `觀察清單` 每檔可套用不同 `strategies/*.json`。調整濾鏡（如大盤均線 20/60）、評估、績效結算或持股繼承時，必須從該股策略讀取參數，不可退回寫死讀全域 `CONFIG`。
+  - ETF（`00` 開頭）須維持自動略過基本面與權重按比例重算。
+- **Google Sheet 中英文邊界與公式欄**：
+  - 分頁／表頭統一為正體中文，並由 `stock_strategies/sheet.py` 轉回英文內部 key；商業邏輯、API 與前端不要直接綁定中文表頭字串。
+  - `觀察清單` 與 `持股監控` 的公式欄（代號、名稱、類股分類）由 `ARRAYFORMULA + VLOOKUP` 展開（Google Sheets 內 `INDEX/MATCH` 在 `ARRAYFORMULA` 不會逐列展開），不可改壞或引導手動覆寫；股票代號須維持純文字以保留 ETF 前導零（如 `0050`、`00981A`）。
+- **通知與報告契約**：
+  - `08:00` 盤前與 `14:30` 收盤維持各 **1 則重點摘要 + HTML 連結**（`/p/YYYY-MM-DD`、`/r/YYYY-MM-DD`），不要改回多則洗版；`stock_strategies/presentation.py` 維持純 Python（不引入 `numpy` / `pandas`）。
+
+## 3. Repo 陷阱與安全／部署守則
+
+- **不要改錯排程檔**：根目錄的 `daily.yml` 與 `premarket.yml` 為舊的重複檔，**真正生效的是 `.github/workflows/` 底下的檔案**。
 - **不要提交機密**：Token、Webhook、憑證檔不可寫入 Git repo 或印在輸出中。
 - **不要擅自觸發會發真實通知的排程**：除非使用者明確要求，否則不要手動執行 `daily.yml`、`premarket.yml`、`line-smoke-test.yml`、`telegram-smoke-test.yml`。
-- **保護 Google Sheet 公式欄**：`觀察清單` 與 `持股監控` 中由 `ARRAYFORMULA + VLOOKUP` 自動展開的欄位（代號、名稱、類股分類），不要在說明或腳本裡引導手動覆寫。
-- **驗證方式**：本機若無 `pytest` / `uv` 依賴，請至少確認語法檢查並說明哪些驗證由 GitHub Actions CI（`backend`、`worker`、`frontend`）負責。
+- **Cloudflare Worker 部署邊界**：`worker/stock-cron-trigger.js`（設定見 `worker/cloudflare.config.ts`）維持零外部依賴與 Bearer token 常數時間比對；重新部署時不可覆蓋或遺漏既有 `REPORTS_KV` binding、`GITHUB_TOKEN` / `REPORT_UPLOAD_TOKEN` secrets 與 cron triggers。
+
+## 4. 驗證與 CI 指令
+
+對應 `.github/workflows/ci.yml` 的 3 組檢查：
+- **後端**：`uv run pytest -q`（`pyproject.toml` 預設 `addopts = "-m 'not live'"`；真實 FinMind API 測試須標記 `@pytest.mark.live`，不可混進預設流程）。
+- **Worker**：`node --test worker/stock-cron-trigger.test.mjs`。
+- **前端**：`cd web && npm test && npm run check && npm run build`。
+
+> 本機若缺少 `pytest` / `uv` 依賴，請至少做語法檢查，並在回覆中明確註明哪些項目交由 GitHub Actions CI 驗證。
