@@ -15,7 +15,8 @@ except ImportError:
     pass
 
 from stock_strategies.night_session import get_night_session
-from stock_strategies.sheet import read_latest_signals
+from stock_strategies.holdings import evaluate_holdings
+from stock_strategies.sheet import read_holdings, read_latest_signals
 from stock_strategies.notify import (
     format_premarket_summary,
     has_line_config,
@@ -52,6 +53,16 @@ def main():
         signals = []
     print(f"  → {len(signals)} 筆")
 
+    # 2b. 讀取持有中部位（夜盤逆風時於盤前提醒停損距離，失敗不阻斷推播）
+    holding_results = []
+    try:
+        open_holdings = read_holdings()
+        if open_holdings:
+            holding_results = evaluate_holdings(open_holdings)
+            print(f"  → 持股監控 {len(holding_results)} 檔")
+    except Exception as e:
+        print(f"⚠️ 盤前持股讀取失敗: {e}", file=sys.stderr)
+
     # 3. 產生完整 HTML 報告並上傳取得連結（失敗或未設定時略過連結，不影響推播）
     report_html = render_premarket_report_html(night, signals, report_dt=now_tw)
     report_url = upload_daily_report(
@@ -69,6 +80,7 @@ def main():
         signals,
         report_url=report_url,
         report_dt=now_tw,
+        holdings=holding_results,
     )
     send_notifications([summary])
     print("✅ 完成")

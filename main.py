@@ -184,6 +184,7 @@ def main():
     # 6c. 自動追加更新『盤前驗證』分頁（夜盤預判 vs 今日加權開／收盤）
     print("更新盤前驗證統計...")
     night_stats = None
+    latest_nv = None
     try:
         night_df = fetch_futures(days=420)
         taiex_df = get_index_history("TAIEX")
@@ -247,6 +248,9 @@ def main():
         report_url=report_url,
         report_date=now.strftime("%Y/%m/%d"),
         holdings=holding_results,
+        latest_night_val=latest_nv,
+        night_stats=night_stats,
+        ml_summary=ml_summary,
     )
     send_notifications([summary_msg])
 
