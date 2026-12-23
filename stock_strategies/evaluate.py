@@ -11,6 +11,7 @@ from .indicators import add_indicators, tech_score_at
 from .backtest import backtest
 from .volume import detect_patterns, verdict as volume_verdict
 from .loader import merge_params
+from .night_validation import compute_stock_volatility_thresholds
 
 
 def _fetch_supplementary_metrics(stock_id: str) -> dict:
@@ -191,6 +192,7 @@ def evaluate(stock_id: str, name: str, strategy: dict | None = None) -> Optional
         above_ma60 = latest["close"] > latest["ma60"] if pd.notna(latest["ma60"]) else False
 
         supplementary = {} if etf else _fetch_supplementary_metrics(stock_id)
+        volatility = compute_stock_volatility_thresholds(px)
 
         result.update({
             "action": action,
@@ -201,6 +203,7 @@ def evaluate(stock_id: str, name: str, strategy: dict | None = None) -> Optional
                 "eps_min": min(eps_vals) if eps_vals else None,
                 "roe_min": min(roe_vals) if roe_vals else None,
                 **supplementary,
+                "volatility": volatility,
                 "tech_score": tech_score,
                 "tech_signals": ts["signals"],
                 "backtest_winrate": winrate,

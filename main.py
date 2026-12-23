@@ -25,10 +25,17 @@ from stock_strategies.sheet import (
     append_signals,
     read_performance,
     write_performance,
+    read_night_validation,
+    upsert_night_validation,
 )
+from stock_strategies.datasources import get_index_history
 from stock_strategies.evaluate import evaluate
 from stock_strategies.loader import list_strategies
 from stock_strategies.holdings import evaluate_holdings, holdings_summary
+from stock_strategies.night_validation import (
+    build_night_validation_records,
+    summarize_night_validation,
+)
 from stock_strategies.notify import (
     format_daily_summary,
     has_line_config,
@@ -39,6 +46,7 @@ from stock_strategies.presentation import tw_now, validate_runtime_env
 from stock_strategies.report import render_daily_report_html, upload_daily_report
 from stock_strategies.market import get_market_state, apply_market_filter
 from stock_strategies.night_session import (
+    fetch_futures,
     get_night_session,
     apply_night_filter,
     night_filter_note,
@@ -172,6 +180,30 @@ def main():
     except Exception as e:
         print(f"⚠️ Holdings 檢查失敗: {e}", file=sys.stderr)
 
+    # 6c. 自動追加更新『盤前驗證』分頁（夜盤預判 vs 今日加權開／收盤）
+    print("更新盤前驗證統計...")
+    night_stats = None
+    try:
+        night_df = fetch_futures(days=420)
+        taiex_df = get_index_history("TAIEX")
+        built = build_night_validation_records(night_df, taiex_df)
+        if built:
+            latest_nv = built[-1]
+            all_nv = upsert_night_validation(latest_nv)
+            night_stats = summarize_night_validation(all_nv)
+            print(
+                f"  → {latest_nv['date']} 夜盤 {latest_nv['night_pct']:+.2f}% "
+                f"({latest_nv['predicted_label']}) | 開盤 {latest_nv['actual_open_gap_pct']:+.2f}%({latest_nv['open_hit']}) | "
+                f"累積 {night_stats['count']} 日 開盤命中率 {night_stats['open_hit_rate']}%"
+            )
+        else:
+            all_nv = read_night_validation()
+            if all_nv:
+                night_stats = summarize_night_validation(all_nv)
+            print("  → 今日尚無可對齊的夜盤驗證資料")
+    except Exception as e:
+        print(f"⚠️ 盤前驗證更新失敗: {e}", file=sys.stderr)
+
     # 7. 產生完整 HTML 報告並上傳取得連結（失敗或未設定時略過連結，不影響推播）
     now = tw_now()
     market_for_report = dict(market)
@@ -185,6 +217,7 @@ def main():
         perf_stats=stats,
         report_date=now.strftime("%Y/%m/%d"),
         holdings=holding_results,
+        night_stats=night_stats,
     )
     report_url = upload_daily_report(report_html, date_str=now.strftime("%Y-%m-%d"))
     if report_url:

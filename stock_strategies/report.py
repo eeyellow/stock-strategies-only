@@ -388,6 +388,12 @@ def _render_daily_stock_card(s: dict, badge_cls: str, reason_label: str) -> str:
         extra_chips.append(
             f'<span class="chip">營收YoY <strong class="{_pct_class(c["revenue_yoy"])}">{c["revenue_yoy"]:+.1f}%</strong>{period_lbl}</span>'
         )
+    vol = c.get("volatility") or {}
+    if vol.get("big_pct") is not None:
+        atr_part = f"｜ATR {_esc_price(vol['atr_pct'])}%" if vol.get("atr_pct") is not None else ""
+        extra_chips.append(
+            f'<span class="chip">{_esc(vol.get("regime", "波動"))} ±{_esc_price(vol.get("small_pct"))}%/±{_esc_price(vol.get("big_pct"))}%{atr_part}</span>'
+        )
     extra_chips_html = "".join(extra_chips)
 
     return (
@@ -567,6 +573,10 @@ def _render_holdings_section(holdings: list[dict] | None) -> str:
             meta_parts.append(f"進場日 {h['entry_date']}")
         if h.get("period_high") is not None:
             meta_parts.append(f"期間高點 {fmt_price(h['period_high'])}（回撤 {h.get('drawdown_pct', 0):+.1f}%）")
+        h_vol = h.get("volatility") or {}
+        if h_vol.get("big_pct") is not None:
+            atr_txt = f" / ATR {fmt_price(h_vol['atr_pct'])}%" if h_vol.get("atr_pct") is not None else ""
+            meta_parts.append(f"動態波動 {h_vol.get('regime', '')} ±{fmt_price(h_vol.get('small_pct'))}%/±{fmt_price(h_vol.get('big_pct'))}%{atr_txt}")
         if h.get("strategy_name"):
             meta_parts.append(f"策略 {h['strategy_name']}")
         if h.get("note"):
@@ -650,6 +660,48 @@ def _render_strategy_rules_section(signals: list[dict]) -> str:
     )
 
 
+def _render_night_validation_section(night_stats: dict | None) -> str:
+    if not night_stats or night_stats.get("count", 0) == 0:
+        return ""
+    th = night_stats.get("latest_thresholds") or {}
+    rows = []
+    for b in night_stats.get("by_label", []):
+        fade_txt = f"{_esc(b['fade_label'])} {_esc(b['fade_rate'])}%" if b.get("fade_label") else "—"
+        gap_txt = f"{b['avg_open_gap_pct']:+.2f}%" if b.get("avg_open_gap_pct") is not None else "—"
+        rows.append(
+            f'<tr>'
+            f'<td><strong>{_esc(b["label"])}</strong></td>'
+            f'<td>{_esc(b["count"])}日</td>'
+            f'<td class="{_pct_class(b.get("avg_open_gap_pct"))}">{gap_txt}</td>'
+            f'<td>{_esc(b["open_hit_rate"])}%</td>'
+            f'<td>{_esc(b["close_hit_rate"])}%</td>'
+            f'<td>{fade_txt}</td>'
+            f'</tr>'
+        )
+    table_html = (
+        '<details><summary>查看五級區間命中率與開高走低／開低走高明細</summary>'
+        '<div style="overflow-x:auto"><table>'
+        '<thead><tr><th>預判</th><th>樣本</th><th>均開盤跳空</th><th>開盤命中</th><th>收盤命中</th><th>反轉比例</th></tr></thead>'
+        f'<tbody>{"".join(rows)}</tbody></table></div></details>'
+        if rows else ""
+    )
+    corr = night_stats.get("corr_open")
+    corr_txt = f"{corr:.3f}" if corr is not None else "—"
+    return (
+        '<section class="panel">'
+        '  <h2>🌙 盤前夜盤驗證統計</h2>'
+        '  <div class="stat-grid">'
+        f'    <div class="stat-card"><span>累積樣本</span><strong>{_esc(night_stats["count"])} 日</strong></div>'
+        f'    <div class="stat-card"><span>開盤命中率</span><strong>{_esc(night_stats.get("open_hit_rate"))}%</strong></div>'
+        f'    <div class="stat-card"><span>收盤命中率</span><strong>{_esc(night_stats.get("close_hit_rate"))}%</strong></div>'
+        f'    <div class="stat-card"><span>開盤相關係數</span><strong>{corr_txt}</strong></div>'
+        '  </div>'
+        f'  <p class="muted footnote">最新動態門檻（{_esc(th.get("mode", "固定預設"))}）：小 ±{_esc_price(th.get("small"))}% / 大 ±{_esc_price(th.get("big"))}%（詳見 Google Sheet『盤前驗證』分頁）</p>'
+        f'  {table_html}'
+        '</section>'
+    )
+
+
 def render_daily_report_html(
     signals: list[dict],
     watchlist: list[dict] | None = None,
@@ -658,6 +710,7 @@ def render_daily_report_html(
     perf_stats: dict | None = None,
     report_date: str | None = None,
     holdings: list[dict] | None = None,
+    night_stats: dict | None = None,
 ) -> str:
     """產生手機友善的自包含每日選股完整報告 HTML。"""
     today_display = report_date or tw_now().strftime("%Y/%m/%d")
@@ -755,6 +808,8 @@ def render_daily_report_html(
 
   {_render_perf_section(perf_stats)}
 
+  {_render_night_validation_section(night_stats)}
+
   {_render_strategy_rules_section(signals)}"""
 
     return _wrap_html_page(
@@ -781,8 +836,9 @@ def render_premarket_report_html(
     bias = night["bias"] if night else "flat"
     tag = tailwind_tag(bias)
     guidance = bias_guidance(bias)
-    big = CONFIG.get("night_gap_big", 1.5)
-    small = CONFIG.get("night_gap_small", 0.5)
+    big = float((night or {}).get("big_threshold", CONFIG.get("night_gap_big", 1.5)))
+    small = float((night or {}).get("small_threshold", CONFIG.get("night_gap_small", 0.5)))
+    th_mode = (night or {}).get("threshold_mode", "固定預設")
 
     if night:
         pct = float(night.get("pct", 0.0))
@@ -895,7 +951,7 @@ def render_premarket_report_html(
 
   <section class="panel">
     <details>
-      <summary>📖 夜盤方向分類門檻</summary>
+      <summary>📖 夜盤方向分類門檻（{_esc(th_mode)}：±{small:g}% / ±{big:g}%）</summary>
       <table>
         <thead><tr><th>區間</th><th>分類</th><th>解讀</th></tr></thead>
         <tbody>

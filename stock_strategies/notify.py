@@ -535,9 +535,12 @@ def format_premarket_summary(
     lines = [f"🌙 *盤前快報* {today.strftime('%Y/%m/%d')} (週{wd})"]
 
     if night:
+        th_hint = ""
+        if str(night.get("threshold_mode", "")).startswith("動態"):
+            th_hint = f"｜門檻 ±{night['small_threshold']:g}%/±{night['big_threshold']:g}%"
         lines.append(
             f"{night['emoji']} 台指期夜盤 *{night['pct']:+.2f}%*"
-            f"（{night['spread']:+.0f} 點・{night['label']}）"
+            f"（{night['spread']:+.0f} 點・{night['label']}{th_hint}）"
         )
         lines.append(f"預判：{night['direction']}")
         if night.get("date") != today.strftime("%Y-%m-%d"):

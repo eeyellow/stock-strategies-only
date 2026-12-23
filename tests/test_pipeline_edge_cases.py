@@ -83,6 +83,8 @@ def test_main_runs_multi_strategy_pipeline_and_sends_single_message(monkeypatch)
 
     captured_holding_strats = {}
     monkeypatch.setattr(main_mod, "read_holdings", lambda: [{"stock_id": "2330", "entry_date": "2026-12-01", "entry_price": 100}])
+    monkeypatch.setattr(main_mod, "fetch_futures", lambda days=420: pd.DataFrame())
+    monkeypatch.setattr(main_mod, "get_index_history", lambda *a, **k: pd.DataFrame())
 
     def fake_eval_holdings(items, strategy_by_stock_id=None):
         captured_holding_strats.update(strategy_by_stock_id or {})
@@ -120,6 +122,7 @@ def test_main_continues_when_holdings_and_performance_fail(monkeypatch):
     monkeypatch.setattr(main_mod, "append_signals", lambda *_: None)
     monkeypatch.setattr(main_mod, "read_performance", lambda: (_ for _ in ()).throw(RuntimeError("perf boom")))
     monkeypatch.setattr(main_mod, "read_holdings", lambda: (_ for _ in ()).throw(RuntimeError("hold boom")))
+    monkeypatch.setattr(main_mod, "fetch_futures", lambda days=420: (_ for _ in ()).throw(RuntimeError("nv boom")))
     monkeypatch.setattr(main_mod, "upload_daily_report", lambda *a, **k: "https://example.workers.dev/r/2026-12-23")
 
     sent = []

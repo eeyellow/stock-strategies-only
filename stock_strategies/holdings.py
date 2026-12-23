@@ -15,6 +15,7 @@ import pandas as pd
 from .config import CONFIG
 from .data import get_price_history
 from .indicators import add_indicators
+from .night_validation import compute_stock_volatility_thresholds
 from .volume import detect_patterns
 
 _ACTION_ORDER = {"SELL": 0, "WARN": 1, "HOLD": 2, "ERROR": 3}
@@ -159,6 +160,8 @@ def evaluate_holding(
     if "放量滯漲" in vp.get("patterns", []):
         warn_reasons.append("出現放量滯漲（高檔爆量疑似出貨）")
 
+    volatility = compute_stock_volatility_thresholds(df)
+
     if sell_reasons:
         action = "SELL"
         reasons = sell_reasons
@@ -184,6 +187,7 @@ def evaluate_holding(
         "hold_days": hold_days,
         "period_high": round(period_high, 2),
         "drawdown_pct": drawdown_pct,
+        "volatility": volatility,
         "reasons": reasons,
         "warnings": warnings,
     }

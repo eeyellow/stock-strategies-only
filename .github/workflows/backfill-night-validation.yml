@@ -1,0 +1,34 @@
+name: Backfill Night Session Validation
+
+on:
+  workflow_dispatch:
+    inputs:
+      days:
+        description: "Backfill lookback calendar days (default 1100, keeps latest ~2 years)"
+        required: false
+        default: "1100"
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v4
+        with:
+          python-version: "3.11"
+
+      - name: Install deps
+        run: uv sync
+
+      - name: Run backfill script
+        env:
+          FINMIND_TOKEN: ${{ secrets.FINMIND_TOKEN }}
+          GOOGLE_SHEET_ID: ${{ secrets.GOOGLE_SHEET_ID }}
+          GOOGLE_CREDS_JSON: ${{ secrets.GOOGLE_CREDS_JSON }}
+          BACKFILL_DAYS: ${{ github.event.inputs.days || '1100' }}
+        run: uv run python scripts/backfill_night_validation.py

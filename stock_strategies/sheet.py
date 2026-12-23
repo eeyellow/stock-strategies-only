@@ -22,6 +22,7 @@ SHEET_WATCHLIST = "觀察清單"
 SHEET_SIGNALS = "每日訊號"
 SHEET_PERFORMANCE = "績效追蹤"
 SHEET_HOLDINGS = "持股監控"
+SHEET_NIGHT_VALIDATION = "盤前驗證"
 
 LEGACY_SHEET_NAMES = {
     SHEET_WATCHLIST: "Watchlist",
@@ -119,10 +120,34 @@ HOLDINGS_HEADER_MAP: dict[str, str] = {
     "note": "備註",
 }
 
+NIGHT_VALIDATION_HEADER_MAP: dict[str, str] = {
+    "date": "交易日期",
+    "contract": "合約月份",
+    "night_pct": "夜盤漲跌%",
+    "night_spread": "夜盤點數",
+    "night_close": "夜盤收盤",
+    "night_volume": "夜盤量",
+    "small_threshold": "預判門檻小%",
+    "big_threshold": "預判門檻大%",
+    "predicted_label": "預判分類",
+    "predicted_bias": "預判偏向",
+    "taiex_prev_close": "加權昨收",
+    "taiex_open": "加權開盤",
+    "taiex_close": "加權收盤",
+    "actual_open_gap_pct": "實際開盤跳空%",
+    "actual_close_ret_pct": "實際收盤漲跌%",
+    "intraday_ret_pct": "盤中走勢%",
+    "open_hit": "開盤命中",
+    "close_hit": "收盤命中",
+    "pattern": "開盤走勢",
+}
+
 WATCHLIST_HEADERS = list(WATCHLIST_HEADER_MAP.values())
 SIGNALS_HEADERS = list(SIGNALS_HEADER_MAP.values())
 PERFORMANCE_HEADERS = list(PERFORMANCE_HEADER_MAP.values())
 HOLDINGS_HEADERS = list(HOLDINGS_HEADER_MAP.values())
+NIGHT_VALIDATION_HEADERS = list(NIGHT_VALIDATION_HEADER_MAP.values())
+NIGHT_VALIDATION_KEYS = list(NIGHT_VALIDATION_HEADER_MAP.keys())
 
 # 保留英文 key 供外部測試／舊參考使用
 PERFORMANCE_KEYS = list(PERFORMANCE_HEADER_MAP.keys())
@@ -132,6 +157,7 @@ _REVERSE_MAPS = {
     SHEET_SIGNALS: {v: k for k, v in SIGNALS_HEADER_MAP.items()},
     SHEET_PERFORMANCE: {v: k for k, v in PERFORMANCE_HEADER_MAP.items()},
     SHEET_HOLDINGS: {v: k for k, v in HOLDINGS_HEADER_MAP.items()},
+    SHEET_NIGHT_VALIDATION: {v: k for k, v in NIGHT_VALIDATION_HEADER_MAP.items()},
 }
 
 
@@ -368,3 +394,48 @@ def read_holdings() -> list[dict]:
             continue
         open_holdings.append(r)
     return open_holdings
+
+
+def read_night_validation() -> list[dict]:
+    """讀取『盤前驗證』分頁的所有歷史紀錄（回傳英文 key dict）。"""
+    sh = get_gsheet()
+    try:
+        ws = sh.worksheet(SHEET_NIGHT_VALIDATION)
+    except gspread.WorksheetNotFound:
+        return []
+    return [_normalize_row(r, SHEET_NIGHT_VALIDATION) for r in ws.get_all_records()]
+
+
+def write_night_validation(records: list[dict]) -> None:
+    """整張『盤前驗證』分頁寫入（供回補與依日期去重更新使用）。"""
+    sh = get_gsheet()
+    needed_rows = max(600, len(records) + 100)
+    try:
+        ws = sh.worksheet(SHEET_NIGHT_VALIDATION)
+        ws.clear()
+        if ws.row_count < needed_rows or ws.col_count < len(NIGHT_VALIDATION_HEADERS):
+            ws.resize(rows=needed_rows, cols=max(ws.col_count, len(NIGHT_VALIDATION_HEADERS)))
+    except gspread.WorksheetNotFound:
+        ws = sh.add_worksheet(
+            title=SHEET_NIGHT_VALIDATION,
+            rows=needed_rows,
+            cols=len(NIGHT_VALIDATION_HEADERS),
+        )
+
+    ws.append_row(NIGHT_VALIDATION_HEADERS)
+    if not records:
+        return
+    rows = [[r.get(k, "") for k in NIGHT_VALIDATION_KEYS] for r in records]
+    ws.append_rows(rows)
+
+
+def upsert_night_validation(record: dict) -> list[dict]:
+    """新增或更新單一交易日的『盤前驗證』紀錄（依 date 去重），回傳最新完整清單。"""
+    target_date = str(record.get("date", "")).strip()
+    existing = read_night_validation()
+    by_date = {str(r.get("date", "")).strip(): r for r in existing if str(r.get("date", "")).strip()}
+    if target_date:
+        by_date[target_date] = record
+    merged = [by_date[d] for d in sorted(by_date.keys())]
+    write_night_validation(merged)
+    return merged
