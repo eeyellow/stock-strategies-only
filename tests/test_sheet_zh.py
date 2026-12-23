@@ -5,12 +5,19 @@ from scripts import migrate_sheet_zh as mig
 
 
 class _FakeWs:
-    def __init__(self, title, values=None, sheet_id=1, row_count=500):
+    def __init__(self, title, values=None, sheet_id=1, row_count=500, col_count=30):
         self.title = title
         self.id = sheet_id
         self.row_count = row_count
+        self.col_count = col_count
         self._values = [list(r) for r in (values or [])]
         self.updated = []
+
+    def resize(self, rows=None, cols=None):
+        if rows is not None:
+            self.row_count = rows
+        if cols is not None:
+            self.col_count = cols
 
     def get_all_values(self):
         return [list(r) for r in self._values]
