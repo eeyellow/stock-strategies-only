@@ -30,17 +30,79 @@ def _parse_float(v):
         return None
 
 
+def _needed_years(recs: list[dict]) -> int:
+    """依最早未結算訊號日與最大持有交易日動態決定抓幾年歷史價（1~5 年）。"""
+    today = pd.Timestamp.now().normalize()
+    max_years = 1
+    for r in recs:
+        sd = str(r.get("signal_date", "")).strip()
+        if sd:
+            dt = pd.to_datetime(sd, errors="coerce")
+            if pd.notna(dt):
+                age_days = max(0, (today - dt.normalize()).days)
+                max_years = max(max_years, int(age_days // 365) + 1)
+        hd = _parse_float(r.get("hold_days"))
+        if hd and hd > 120:
+            max_years = max(max_years, 2)
+    return min(5, max_years)
+
+
+def _detect_first_barrier(
+    window: pd.DataFrame,
+    entry_open: float,
+    target_ratio: float,
+    stop_ratio: float,
+    hold_days: int,
+) -> dict:
+    """逐日掃描持有視窗，判斷最先觸及的障礙（保守同日平手先判 SL）。
+
+    回傳 dict: first_barrier ('TP'/'SL'/'TIMEOUT'/''), first_barrier_date,
+              first_barrier_day (1-indexed), first_barrier_ret (%)。
+    """
+    tp_price = entry_open * (1 + target_ratio)
+    sl_price = entry_open * (1 - stop_ratio)
+    for offset in range(len(window)):
+        bar = window.iloc[offset]
+        lo = _parse_float(bar.get("low"))
+        hi = _parse_float(bar.get("high"))
+        if lo is not None and lo <= sl_price:
+            return {
+                "first_barrier": "SL",
+                "first_barrier_date": str(bar.get("date_str", "")),
+                "first_barrier_day": offset + 1,
+                "first_barrier_ret": round(-stop_ratio * 100, 2),
+            }
+        if hi is not None and hi >= tp_price:
+            return {
+                "first_barrier": "TP",
+                "first_barrier_date": str(bar.get("date_str", "")),
+                "first_barrier_day": offset + 1,
+                "first_barrier_ret": round(target_ratio * 100, 2),
+            }
+    if len(window) >= hold_days:
+        last_bar = window.iloc[hold_days - 1]
+        last_close = _parse_float(last_bar.get("close"))
+        ret = round((last_close / entry_open - 1) * 100, 2) if (last_close and last_close > 0) else ""
+        return {
+            "first_barrier": "TIMEOUT",
+            "first_barrier_date": str(last_bar.get("date_str", "")),
+            "first_barrier_day": hold_days,
+            "first_barrier_ret": ret,
+        }
+    return {}
+
+
 def update_performance(
     existing: list[dict],
     today_signals: list[dict],
 ) -> list[dict]:
-    """補齊舊訊號的 T+1/T+5/T+10/T+20，再附上今日新 BUY。
+    """補齊舊訊號的 T+1/T+5/T+10/T+20 與三重障礙標籤，再附上今日新 BUY。
 
     回傳要寫回 Google Sheet 的完整紀錄清單。
     """
     records = [dict(r) for r in existing]  # 拷貝一份避免 side effect
 
-    # 1. 依 stock_id 分組，對每檔只抓一次歷史價
+    # 1. 依 stock_id 分組，對每檔只抓一次歷史價（依未結算紀錄動態決定回溯年數）
     unfinished_by_stock: dict[str, list[dict]] = {}
     for r in records:
         if str(r.get("status", "")).strip() == "完成":
@@ -51,7 +113,7 @@ def update_performance(
 
     for sid, recs in unfinished_by_stock.items():
         try:
-            px = get_price_history(sid, years=1)
+            px = get_price_history(sid, years=_needed_years(recs))
         except Exception:
             continue
         if px.empty:
@@ -109,7 +171,7 @@ def update_performance(
                     r["exit_close"] = round(float(exit_row["close"]), 2)
                     r["exit_ret"] = round((float(exit_row["close"]) / entry_open - 1) * 100, 2)
 
-            # --- 是否觸及停利/停損（該筆策略持有期內）---
+            # --- 是否觸及停利/停損（該筆策略持有期內）+ 三重障礙首觸紀錄 ---
             window_start = entry_day_iloc + 1
             window_end = min(entry_day_iloc + 1 + hold_days, len(px))
             window = px.iloc[window_start:window_end]
@@ -120,6 +182,10 @@ def update_performance(
                     r["hit_target"] = "Y" if hi >= entry_open * (1 + target_ratio) else ""
                 if not r.get("hit_stop"):
                     r["hit_stop"] = "Y" if lo <= entry_open * (1 - stop_ratio) else ""
+                if not r.get("first_barrier"):
+                    barrier = _detect_first_barrier(window, entry_open, target_ratio, stop_ratio, hold_days)
+                    if barrier:
+                        r.update(barrier)
                 if len(window) >= hold_days:
                     if r.get("hit_target") != "Y":
                         r["hit_target"] = "N"
@@ -159,6 +225,7 @@ def update_performance(
             "stop_loss_pct": s.get("stop_loss_pct", round(CONFIG["stop_loss"] * 100, 1)),
             "hold_days": s.get("hold_days", int(CONFIG["hold_days"])),
             "exit_date": "", "exit_close": "", "exit_ret": "",
+            "first_barrier": "", "first_barrier_date": "", "first_barrier_day": "", "first_barrier_ret": "",
         })
 
     return records
@@ -174,6 +241,9 @@ def summary(records: list[dict]) -> dict:
             "avg_t20": None,
             "hit_target": 0,
             "hit_stop": 0,
+            "first_tp": 0,
+            "first_sl": 0,
+            "first_timeout": 0,
         }
     rets = []
     for r in finished:
@@ -185,10 +255,16 @@ def summary(records: list[dict]) -> dict:
     wins = sum(1 for x in rets if x > 0)
     hit_t = sum(1 for r in finished if str(r.get("hit_target", "")).upper() == "Y")
     hit_s = sum(1 for r in finished if str(r.get("hit_stop", "")).upper() == "Y")
+    first_tp = sum(1 for r in finished if str(r.get("first_barrier", "")).upper() == "TP")
+    first_sl = sum(1 for r in finished if str(r.get("first_barrier", "")).upper() == "SL")
+    first_to = sum(1 for r in finished if str(r.get("first_barrier", "")).upper() == "TIMEOUT")
     return {
         "count": len(finished),
         "winrate_t20": round(wins / len(rets) * 100, 1) if rets else None,
         "avg_t20": round(sum(rets) / len(rets), 2) if rets else None,
         "hit_target": hit_t,
         "hit_stop": hit_s,
+        "first_tp": first_tp,
+        "first_sl": first_sl,
+        "first_timeout": first_to,
     }

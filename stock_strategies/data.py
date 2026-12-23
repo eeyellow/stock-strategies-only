@@ -63,14 +63,17 @@ def get_price_history(stock_id: str, years: int = 3) -> pd.DataFrame:
     return df.sort_values("date").reset_index(drop=True)
 
 
-def get_fundamental(stock_id: str) -> dict:
-    """近 3 完整年度 EPS、ROE。
+def get_fundamental(stock_id: str, as_of: str | None = None) -> dict:
+    """近 3 完整年度 EPS、ROE（支援可選 as_of 做 point-in-time 過濾）。
 
     EPS = 該年單季 EPS 加總（年度）。
     ROE = 年度淨利 / 年底歸屬母公司權益 × 100——FinMind 財報無 ROE 欄，故自算。
+    若傳入 as_of，年度 y 的財報須滿足發布日上限 (y+1)-03-31 <= as_of 才納入。
     """
-    start = f"{datetime.now().year - 4}-01-01"
-    fs = fetch_finmind_cached("TaiwanStockFinancialStatements", stock_id, start)
+    ref_dt = pd.to_datetime(as_of) if as_of else pd.Timestamp.now()
+    cy = int(ref_dt.year)
+    start = f"{cy - 4}-01-01"
+    fs = fetch_finmind_cached("TaiwanStockFinancialStatements", stock_id, start, end_date=as_of)
     if fs.empty:
         return {"eps": {}, "roe": {}}
 
@@ -80,16 +83,25 @@ def get_fundamental(stock_id: str) -> dict:
     fs["value"] = pd.to_numeric(fs["value"], errors="coerce")
 
     eps = fs[fs["type"] == "EPS"].groupby("year")["value"].sum().to_dict()
-    roe = _compute_roe(fs, stock_id, start)
+    roe = _compute_roe(fs, stock_id, start, end_date=as_of)
 
-    cy = datetime.now().year
+    def _is_published(y: int) -> bool:
+        if not as_of:
+            return True
+        return pd.Timestamp(year=int(y) + 1, month=3, day=31) <= ref_dt
+
     return {
-        "eps": {y: round(v, 2) for y, v in eps.items() if cy - 3 <= y < cy},
-        "roe": {y: round(v, 2) for y, v in roe.items() if cy - 3 <= y < cy},
+        "eps": {int(y): round(v, 2) for y, v in eps.items() if cy - 3 <= y < cy and _is_published(y)},
+        "roe": {int(y): round(v, 2) for y, v in roe.items() if cy - 3 <= y < cy and _is_published(y)},
     }
 
 
-def _compute_roe(fs: pd.DataFrame, stock_id: str, start: str) -> dict:
+def _compute_roe(
+    fs: pd.DataFrame,
+    stock_id: str,
+    start: str,
+    end_date: str | None = None,
+) -> dict:
     """ROE = 年度淨利 / 年底歸屬母公司權益 × 100。
     FinMind TaiwanStockFinancialStatements 無 ROE 欄，故以損益表淨利
     (TotalConsolidatedProfitForThePeriod) + 資產負債表權益
@@ -99,7 +111,7 @@ def _compute_roe(fs: pd.DataFrame, stock_id: str, start: str) -> dict:
     ni = fs[fs["type"] == "TotalConsolidatedProfitForThePeriod"]
     if ni.empty:
         return {}
-    bs = fetch_finmind_cached("TaiwanStockBalanceSheet", stock_id, start)
+    bs = fetch_finmind_cached("TaiwanStockBalanceSheet", stock_id, start, end_date=end_date)
     if bs.empty or "type" not in bs.columns:
         return {}
     bs = bs.copy()

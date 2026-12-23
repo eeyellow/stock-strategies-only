@@ -388,6 +388,15 @@ def _render_daily_stock_card(s: dict, badge_cls: str, reason_label: str) -> str:
         extra_chips.append(
             f'<span class="chip">營收YoY <strong class="{_pct_class(c["revenue_yoy"])}">{c["revenue_yoy"]:+.1f}%</strong>{period_lbl}</span>'
         )
+    if c.get("inst_5d_net") is not None:
+        inst_lots = c["inst_5d_net"] / 1000.0
+        extra_chips.append(
+            f'<span class="chip">法人5日 <strong class="{_pct_class(inst_lots)}">{inst_lots:+,.0f}張</strong></span>'
+        )
+    if c.get("short_margin_ratio") is not None:
+        extra_chips.append(f'<span class="chip">券資比 {_esc_price(c["short_margin_ratio"])}%</span>')
+    if c.get("foreign_ratio") is not None:
+        extra_chips.append(f'<span class="chip">外資持股 {_esc_price(c["foreign_ratio"])}%</span>')
     vol = c.get("volatility") or {}
     if vol.get("big_pct") is not None:
         atr_part = f"｜ATR {_esc_price(vol['atr_pct'])}%" if vol.get("atr_pct") is not None else ""
@@ -505,6 +514,12 @@ def _render_perf_section(stats: dict | None) -> str:
         return ""
     sl_pct = int(round(CONFIG["stop_loss"] * 100))
     tp_pct = int(round(CONFIG["target_return"] * 100))
+    barrier_note = ""
+    if stats.get("first_tp") or stats.get("first_sl") or stats.get("first_timeout"):
+        barrier_note = (
+            f'  <p class="muted footnote">首觸障礙：先停利 {stats.get("first_tp", 0)} 筆 / '
+            f'先停損 {stats.get("first_sl", 0)} 筆 / 到期 {stats.get("first_timeout", 0)} 筆</p>'
+        )
     return (
         '<section class="panel">'
         '  <h2>📈 系統成績單（累積追蹤）</h2>'
@@ -514,6 +529,7 @@ def _render_perf_section(stats: dict | None) -> str:
         f'    <div class="stat-card"><span>T+20 平均報酬</span><strong class="{_pct_class(stats.get("avg_t20"))}">{_esc(stats.get("avg_t20"))}%</strong></div>'
         f'    <div class="stat-card"><span>停利 (+{tp_pct}%) / 停損 (-{sl_pct}%)</span><strong>{_esc(stats.get("hit_target"))} / {_esc(stats.get("hit_stop"))}</strong></div>'
         '  </div>'
+        f'{barrier_note}'
         '  <p class="muted footnote">完整紀錄見 Google Sheet『績效追蹤』分頁</p>'
         '</section>'
     )

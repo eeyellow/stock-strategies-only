@@ -77,6 +77,17 @@ SIGNALS_HEADER_MAP: dict[str, str] = {
     "samples": "回測樣本數",
     "tech_signals": "觸發訊號",
     "risk_notes": "風險註記",
+    "strategy_id": "策略ID",
+    "pe": "PE",
+    "pb": "PB",
+    "dividend_yield": "殖利率%",
+    "revenue_yoy": "月營收YoY%",
+    "inst_5d_net": "三大法人5日淨額",
+    "short_margin_ratio": "券資比%",
+    "foreign_ratio": "外資持股%",
+    "vol_small_pct": "波動小門檻%",
+    "vol_big_pct": "波動大門檻%",
+    "atr_pct": "ATR14%",
 }
 
 PERFORMANCE_HEADER_MAP: dict[str, str] = {
@@ -104,6 +115,10 @@ PERFORMANCE_HEADER_MAP: dict[str, str] = {
     "exit_date": "到期日期",
     "exit_close": "到期收盤",
     "exit_ret": "到期報酬%",
+    "first_barrier": "先觸及障礙",
+    "first_barrier_date": "首觸日期",
+    "first_barrier_day": "首觸交易日",
+    "first_barrier_ret": "首觸報酬%",
 }
 
 HOLDINGS_HEADER_MAP: dict[str, str] = {
@@ -232,19 +247,28 @@ def read_watchlist() -> list[dict]:
 
 
 def append_signals(signals: list[dict]):
-    """把選股結果寫回『每日訊號』分頁。"""
+    """把選股結果（含估值／籌碼／波動快照）寫回『每日訊號』分頁。"""
     if not signals:
         return
     sh = get_gsheet()
     try:
         ws = _get_worksheet(sh, SHEET_SIGNALS)
+        existing_headers = [h.strip() for h in (ws.row_values(1) if hasattr(ws, "row_values") else (ws.get_all_values()[:1] or [[]])[0])]
+        if len(existing_headers) < len(SIGNALS_HEADERS):
+            if ws.col_count < len(SIGNALS_HEADERS):
+                ws.resize(rows=ws.row_count, cols=len(SIGNALS_HEADERS))
+            # 非破壞性補齊尾部新表頭，不動既有歷史列
+            end_col = chr(ord("A") + len(SIGNALS_HEADERS) - 1) if len(SIGNALS_HEADERS) <= 26 else ""
+            if end_col:
+                ws.update([SIGNALS_HEADERS], range_name=f"A1:{end_col}1")
     except gspread.WorksheetNotFound:
-        ws = sh.add_worksheet(title=SHEET_SIGNALS, rows=1000, cols=max(20, len(SIGNALS_HEADERS)))
+        ws = sh.add_worksheet(title=SHEET_SIGNALS, rows=1000, cols=max(26, len(SIGNALS_HEADERS)))
         ws.append_row(SIGNALS_HEADERS)
 
     rows = []
     for s in signals:
         c = s.get("components", {})
+        vol = c.get("volatility") or {}
         rows.append([
             s.get("date", ""),
             s.get("stock_id", ""),
@@ -260,6 +284,17 @@ def append_signals(signals: list[dict]):
             c.get("backtest_samples", ""),
             ", ".join(c.get("tech_signals", [])),
             " / ".join(s.get("risk_notes", [])),
+            s.get("strategy_id", ""),
+            c.get("pe", "") if c.get("pe") is not None else "",
+            c.get("pb", "") if c.get("pb") is not None else "",
+            c.get("dividend_yield", "") if c.get("dividend_yield") is not None else "",
+            c.get("revenue_yoy", "") if c.get("revenue_yoy") is not None else "",
+            c.get("inst_5d_net", "") if c.get("inst_5d_net") is not None else "",
+            c.get("short_margin_ratio", "") if c.get("short_margin_ratio") is not None else "",
+            c.get("foreign_ratio", "") if c.get("foreign_ratio") is not None else "",
+            vol.get("small_pct", "") if vol.get("small_pct") is not None else "",
+            vol.get("big_pct", "") if vol.get("big_pct") is not None else "",
+            vol.get("atr_pct", "") if vol.get("atr_pct") is not None else "",
         ])
     ws.append_rows(rows)
 
@@ -359,6 +394,8 @@ def write_performance(records: list[dict]):
     try:
         ws = _get_worksheet(sh, SHEET_PERFORMANCE)
         ws.clear()
+        if ws.col_count < len(PERFORMANCE_HEADERS):
+            ws.resize(rows=max(ws.row_count, len(records) + 100), cols=len(PERFORMANCE_HEADERS))
     except gspread.WorksheetNotFound:
         rows_alloc = max(2000, len(records) + 100)
         ws = sh.add_worksheet(

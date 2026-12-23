@@ -21,6 +21,14 @@ jobs:
       - name: Install deps
         run: uv sync
 
+      - name: Restore FinMind parquet cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/finmind
+          key: finmind-cache-
+          restore-keys: |
+            finmind-cache-
+
       - name: Run premarket report
         env:
           FINMIND_TOKEN: ${{ secrets.FINMIND_TOKEN }}

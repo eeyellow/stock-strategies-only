@@ -130,7 +130,10 @@ def test_fetch_supplementary_metrics_graceful_and_populated(monkeypatch):
         "get_month_revenue",
         lambda *a, **k: pd.DataFrame([{"revenue_year": 2026, "revenue_month": 11, "yoy": 0.324}]),
     )
-    m = eval_mod._fetch_supplementary_metrics("2330")
+    monkeypatch.setattr(eval_mod, "get_institutional", lambda *a, **k: pd.DataFrame())
+    monkeypatch.setattr(eval_mod, "get_margin", lambda *a, **k: pd.DataFrame())
+    monkeypatch.setattr(eval_mod, "get_shareholding", lambda *a, **k: pd.DataFrame())
+    m = eval_mod._fetch_supplementary_metrics("2330", as_of="2026-12-22")
     assert m == {
         "pe": 21.34,
         "pb": 5.82,
