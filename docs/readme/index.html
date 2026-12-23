@@ -1,0 +1,1627 @@
+<!DOCTYPE html>
+<html lang="zh-Hant" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>台股每日選股與監控系統 — 互動式說明指南</title>
+<style>
+  :root {
+    --bg: #f5f7fb;
+    --surface: #ffffff;
+    --surface-2: #f1f5f9;
+    --text: #0f172a;
+    --muted: #64748b;
+    --border: #e2e8f0;
+    --primary: #2563eb;
+    --primary-soft: rgba(37, 99, 235, 0.1);
+    --buy: #059669;
+    --buy-soft: rgba(16, 185, 129, 0.12);
+    --watch: #d97706;
+    --watch-soft: rgba(245, 158, 11, 0.14);
+    --sell: #dc2626;
+    --sell-soft: rgba(220, 38, 38, 0.12);
+    --up: #dc2626;
+    --down: #16a34a;
+    --purple: #7c3aed;
+    --shadow: 0 10px 30px -12px rgba(15, 23, 42, 0.12);
+    --radius: 18px;
+  }
+  [data-theme="dark"] {
+    --bg: #0b1120;
+    --surface: #131c31;
+    --surface-2: #1c2842;
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --border: #263452;
+    --primary: #60a5fa;
+    --primary-soft: rgba(96, 165, 250, 0.15);
+    --buy: #34d399;
+    --buy-soft: rgba(52, 211, 153, 0.14);
+    --watch: #fbbf24;
+    --watch-soft: rgba(251, 191, 36, 0.14);
+    --sell: #f87171;
+    --sell-soft: rgba(248, 113, 113, 0.15);
+    --up: #f87171;
+    --down: #4ade80;
+    --purple: #a78bfa;
+    --shadow: 0 14px 34px -14px rgba(0, 0, 0, 0.5);
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.65;
+    transition: background 0.25s ease, color 0.25s ease;
+  }
+  a { color: var(--primary); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.88em;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    padding: 1px 6px;
+    border-radius: 6px;
+  }
+
+  /* 閱讀進度條 */
+  #progress-bar {
+    position: fixed;
+    top: 0; left: 0;
+    height: 3px;
+    width: 0%;
+    background: linear-gradient(90deg, var(--primary), var(--buy), var(--purple));
+    z-index: 100;
+    transition: width 0.1s linear;
+  }
+
+  /* 頂部導航 */
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    backdrop-filter: blur(12px);
+    background: color-mix(in srgb, var(--surface) 84%, transparent);
+    border-bottom: 1px solid var(--border);
+  }
+  .topbar-inner {
+    max-width: 1120px;
+    margin: 0 auto;
+    padding: 10px 20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .brand {
+    font-weight: 800;
+    font-size: 15px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    white-space: nowrap;
+  }
+  .nav-links {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .nav-links::-webkit-scrollbar { display: none; }
+  .nav-links a {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--muted);
+    padding: 5px 10px;
+    border-radius: 999px;
+    white-space: nowrap;
+    transition: all 0.2s;
+  }
+  .nav-links a:hover, .nav-links a.active {
+    color: var(--primary);
+    background: var(--primary-soft);
+    text-decoration: none;
+  }
+  .theme-btn {
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text);
+    border-radius: 999px;
+    padding: 6px 12px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: transform 0.15s;
+  }
+  .theme-btn:hover { transform: scale(1.04); }
+
+  /* 版面容器 */
+  .container {
+    max-width: 1120px;
+    margin: 0 auto;
+    padding: 0 20px;
+  }
+  section {
+    padding: 58px 0 24px;
+    scroll-margin-top: 66px;
+  }
+  .reveal {
+    opacity: 0;
+    transform: translateY(20px);
+    transition: opacity 0.6s ease, transform 0.6s ease;
+  }
+  .reveal.visible {
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  /* Hero */
+  .hero {
+    padding: 54px 0 36px;
+    position: relative;
+    overflow: hidden;
+  }
+  .hero-card {
+    background: linear-gradient(135deg, color-mix(in srgb, var(--primary) 10%, var(--surface)), var(--surface) 55%, color-mix(in srgb, var(--buy) 9%, var(--surface)));
+    border: 1px solid var(--border);
+    border-radius: 26px;
+    padding: 40px 32px;
+    box-shadow: var(--shadow);
+    position: relative;
+    overflow: hidden;
+  }
+  .hero-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 12px;
+    border-radius: 999px;
+    background: var(--primary-soft);
+    color: var(--primary);
+    font-size: 13px;
+    font-weight: 700;
+    margin-bottom: 14px;
+  }
+  .pulse-dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: var(--buy);
+    animation: pulse 1.8s infinite;
+  }
+  @keyframes pulse {
+    0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7); }
+    70% { box-shadow: 0 0 0 10px rgba(16, 185, 129, 0); }
+    100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+  }
+  .hero h1 {
+    font-size: clamp(28px, 4.4vw, 44px);
+    line-height: 1.22;
+    margin: 0 0 14px;
+    letter-spacing: -0.02em;
+  }
+  .hero p.lead {
+    font-size: 17px;
+    color: var(--muted);
+    max-width: 720px;
+    margin: 0 0 26px;
+  }
+  .hero-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 30px;
+  }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 10px 18px;
+    border-radius: 12px;
+    font-weight: 700;
+    font-size: 14px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    cursor: pointer;
+    transition: transform 0.15s, box-shadow 0.2s;
+  }
+  .btn:hover { transform: translateY(-2px); text-decoration: none; box-shadow: var(--shadow); }
+  .btn-primary {
+    background: var(--primary);
+    color: #fff;
+    border-color: transparent;
+  }
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .kpi {
+    background: color-mix(in srgb, var(--surface) 88%, transparent);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 16px;
+  }
+  .kpi .num {
+    font-size: 28px;
+    font-weight: 800;
+    line-height: 1.1;
+    color: var(--text);
+  }
+  .kpi .lbl { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+
+  /* 通用標題 & 卡片 */
+  .sec-head { margin-bottom: 22px; }
+  .sec-tag {
+    display: inline-block;
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    color: var(--primary);
+    text-transform: uppercase;
+    margin-bottom: 6px;
+  }
+  .sec-head h2 {
+    font-size: clamp(22px, 3vw, 30px);
+    margin: 0 0 8px;
+    letter-spacing: -0.015em;
+  }
+  .sec-head p { margin: 0; color: var(--muted); max-width: 760px; }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 22px;
+    box-shadow: var(--shadow);
+  }
+  .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+  .grid-2-wide { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 18px; }
+
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+    font-weight: 700;
+    padding: 3px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+  }
+  .pill.buy { background: var(--buy-soft); color: var(--buy); border-color: transparent; }
+  .pill.watch { background: var(--watch-soft); color: var(--watch); border-color: transparent; }
+  .pill.sell { background: var(--sell-soft); color: var(--sell); border-color: transparent; }
+  .pill.primary { background: var(--primary-soft); color: var(--primary); border-color: transparent; }
+
+  /* 時間軸 & 訊息預覽 */
+  .timeline { display: flex; flex-direction: column; gap: 10px; }
+  .tl-item {
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    border-radius: 14px;
+    padding: 14px 16px;
+    cursor: pointer;
+    transition: all 0.2s;
+    text-align: left;
+    width: 100%;
+    color: var(--text);
+  }
+  .tl-item:hover { border-color: var(--primary); }
+  .tl-item.active {
+    background: var(--primary-soft);
+    border-color: var(--primary);
+  }
+  .tl-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .tl-time {
+    font-family: ui-monospace, Menlo, monospace;
+    font-size: 13px;
+    font-weight: 800;
+    color: var(--primary);
+  }
+  .tl-title { font-weight: 700; font-size: 15px; }
+  .tl-desc { font-size: 13.5px; color: var(--muted); margin: 6px 0 0; }
+
+  .phone-mock {
+    background: #1a2433;
+    color: #e2e8f0;
+    border-radius: 26px;
+    padding: 16px;
+    border: 4px solid #334155;
+    box-shadow: var(--shadow);
+  }
+  .phone-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 12px;
+    color: #94a3b8;
+    margin-bottom: 10px;
+  }
+  .phone-tabs {
+    display: flex;
+    background: #0f172a;
+    border-radius: 10px;
+    padding: 3px;
+    margin-bottom: 12px;
+  }
+  .phone-tab {
+    flex: 1;
+    border: none;
+    background: transparent;
+    color: #94a3b8;
+    font-size: 12px;
+    font-weight: 700;
+    padding: 6px 8px;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+  .phone-tab.active { background: #06c755; color: #fff; }
+  .line-bubble {
+    background: #243247;
+    border-radius: 14px 14px 14px 4px;
+    padding: 14px;
+    font-size: 12.8px;
+    line-height: 1.55;
+    white-space: pre-wrap;
+    border: 1px solid #364963;
+  }
+
+  /* 控制項 / 模擬器 */
+  .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+  .tab-btn {
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--muted);
+    padding: 7px 14px;
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+  .tab-btn.active {
+    background: var(--primary);
+    color: #fff;
+    border-color: transparent;
+  }
+  .field { margin-bottom: 14px; }
+  .field label {
+    display: flex;
+    justify-content: space-between;
+    font-size: 13.5px;
+    font-weight: 600;
+    margin-bottom: 5px;
+  }
+  input[type="range"] {
+    width: 100%;
+    accent-color: var(--primary);
+    cursor: pointer;
+  }
+  input[type="number"], input[type="text"], select {
+    width: 100%;
+    padding: 8px 10px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text);
+    font-size: 14px;
+  }
+  .toggle-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin: 12px 0;
+  }
+  .chip-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text);
+    border-radius: 10px;
+    padding: 7px 12px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    user-select: none;
+    transition: all 0.2s;
+  }
+  .chip-toggle.on {
+    border-color: var(--primary);
+    background: var(--primary-soft);
+    color: var(--primary);
+  }
+
+  /* 環形儀表 */
+  .gauge-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 10px 0;
+  }
+  .gauge-svg { width: 190px; height: 190px; }
+  .gauge-bg { fill: none; stroke: var(--surface-2); stroke-width: 14; }
+  .gauge-fg {
+    fill: none;
+    stroke: var(--buy);
+    stroke-width: 14;
+    stroke-linecap: round;
+    transform: rotate(-90deg);
+    transform-origin: 50% 50%;
+    transition: stroke-dashoffset 0.45s cubic-bezier(0.22, 1, 0.36, 1), stroke 0.3s;
+  }
+  .verdict-box {
+    margin-top: 12px;
+    width: 100%;
+    background: var(--surface-2);
+    border-radius: 14px;
+    padding: 12px 14px;
+    text-align: left;
+    font-size: 13.5px;
+    border: 1px solid var(--border);
+  }
+  .weight-bar {
+    display: flex;
+    height: 12px;
+    border-radius: 999px;
+    overflow: hidden;
+    margin: 10px 0 6px;
+    background: var(--surface-2);
+  }
+  .weight-seg { transition: width 0.35s ease; }
+
+  /* 圖表 */
+  .chart-wrap { position: relative; width: 100%; overflow-x: auto; }
+  .chart-tooltip {
+    position: absolute;
+    pointer-events: none;
+    background: #0f172a;
+    color: #fff;
+    padding: 8px 10px;
+    border-radius: 10px;
+    font-size: 12px;
+    line-height: 1.45;
+    box-shadow: 0 8px 20px rgba(0,0,0,0.3);
+    opacity: 0;
+    transition: opacity 0.15s;
+    z-index: 10;
+    white-space: nowrap;
+  }
+  .chart-bar { transition: all 0.45s cubic-bezier(0.22, 1, 0.36, 1); cursor: pointer; }
+  .chart-bar:hover { filter: brightness(1.12); }
+
+  /* 門檻滑桿比較條 */
+  .band-strip {
+    display: flex;
+    height: 36px;
+    border-radius: 12px;
+    overflow: hidden;
+    margin: 8px 0 6px;
+    font-size: 11px;
+    font-weight: 800;
+    color: #fff;
+  }
+  .band-seg {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    white-space: nowrap;
+    overflow: hidden;
+    transition: width 0.4s ease;
+  }
+
+  /* 表格 */
+  .tbl-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  th, td { padding: 10px 8px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+  th { font-size: 12px; color: var(--muted); font-weight: 700; white-space: nowrap; }
+
+  /* 下拉搜尋示範 */
+  .combo-demo { position: relative; }
+  .combo-list {
+    margin-top: 6px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+    background: var(--surface);
+  }
+  .combo-opt {
+    padding: 8px 12px;
+    font-size: 13.5px;
+    cursor: pointer;
+    display: flex;
+    justify-content: space-between;
+    border-bottom: 1px solid var(--border);
+  }
+  .combo-opt:last-child { border-bottom: none; }
+  .combo-opt:hover { background: var(--primary-soft); }
+
+  /* 流程圖 SVG 動畫 */
+  @keyframes dashFlow {
+    to { stroke-dashoffset: -28; }
+  }
+  .flow-line {
+    stroke-dasharray: 7 7;
+    animation: dashFlow 1.6s linear infinite;
+  }
+
+  /* FAQ & Checklist */
+  details.faq {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 14px 18px;
+    margin-bottom: 10px;
+    transition: border-color 0.2s;
+  }
+  details.faq[open] { border-color: var(--primary); }
+  details.faq summary {
+    cursor: pointer;
+    font-weight: 700;
+    font-size: 15px;
+    list-style: none;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+  }
+  details.faq summary::after { content: "＋"; color: var(--primary); font-size: 18px; }
+  details.faq[open] summary::after { content: "－"; }
+  details.faq p { margin: 10px 0 2px; color: var(--muted); font-size: 14px; }
+
+  .chk-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    margin-bottom: 8px;
+    cursor: pointer;
+  }
+  .chk-item input { margin-top: 4px; accent-color: var(--buy); transform: scale(1.15); }
+  .chk-item.done { opacity: 0.7; text-decoration: line-through; }
+
+  footer {
+    text-align: center;
+    padding: 40px 20px 56px;
+    color: var(--muted);
+    font-size: 13px;
+  }
+
+  @media (max-width: 860px) {
+    .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .grid-2, .grid-2-wide, .grid-3 { grid-template-columns: 1fr; }
+    .hero-card { padding: 28px 20px; }
+    .nav-links { display: none; }
+  }
+</style>
+</head>
+<body>
+<div id="progress-bar"></div>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">📈 <span>stock-strategies-only</span></div>
+    <nav class="nav-links" id="nav-links">
+      <a href="#daily-flow">一天怎麼跑</a>
+      <a href="#scoring">選股與ETF</a>
+      <a href="#night">夜盤動態門檻</a>
+      <a href="#holdings">持股出場監控</a>
+      <a href="#sheets">Google Sheet</a>
+      <a href="#strategies">策略庫</a>
+      <a href="#arch">系統架構</a>
+      <a href="#faq">FAQ</a>
+    </nav>
+    <button class="theme-btn" id="theme-toggle" type="button">🌙 深色</button>
+  </div>
+</header>
+
+<main class="container">
+  <!-- HERO -->
+  <section class="hero" id="top">
+    <div class="hero-card">
+      <div class="hero-badge"><span class="pulse-dot"></span> 零伺服器成本 · 全自動排程 · 手機友善報告</div>
+      <h1>每天幫你看盤、算勝率、盯持股的<br>台股自動選股小幫手</h1>
+      <p class="lead">
+        你只需要維護一張 <strong>Google Sheet 正體中文觀察清單</strong>（下拉就能搜股票、選策略），
+        系統每個交易日會在 <strong>08:00</strong> 和 <strong>14:30</strong> 自動跑完分析，
+        推播 <strong>1 則剛好的重點摘要到 LINE</strong>，想看細節就點連結打開手機版 HTML 報告。
+      </p>
+      <div class="hero-actions">
+        <a class="btn btn-primary" href="#scoring">🎮 玩玩選股評分模擬器</a>
+        <a class="btn" href="#night">📊 看近 2 年夜盤實測數據</a>
+        <a class="btn" href="#sheets">🗂 了解 Google Sheet 欄位</a>
+      </div>
+      <div class="kpi-grid">
+        <div class="kpi">
+          <div class="num" data-count="3058">0</div>
+          <div class="lbl">已同步台股／ETF 清單（檔）</div>
+        </div>
+        <div class="kpi">
+          <div class="num" data-count="488">0</div>
+          <div class="lbl">近 2 年夜盤回補驗證樣本（日）</div>
+        </div>
+        <div class="kpi">
+          <div class="num" data-count="86.1" data-suffix="%" data-decimal="1">0%</div>
+          <div class="lbl">夜盤對 09:00 開盤方向命中率</div>
+        </div>
+        <div class="kpi">
+          <div class="num" data-count="224" data-suffix="+">0+</div>
+          <div class="lbl">自動化測試（Python + Worker + UI）</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- CH1: 一天怎麼跑 -->
+  <section id="daily-flow" class="reveal">
+    <div class="sec-head">
+      <div class="sec-tag">Chapter 01 · 一天的自動化節奏</div>
+      <h2>它每天在背後幫你做什麼？</h2>
+      <p>以前通知一次噴 4 則訊息，手機滑到眼花；現在改成「<strong>重點 1 則放 LINE，細節點連結看 HTML</strong>」。點左邊每個時段看看它忙些什麼。</p>
+    </div>
+
+    <div class="grid-2-wide">
+      <div class="card">
+        <div class="timeline" id="timeline">
+          <button class="tl-item active" data-slot="pm">
+            <div class="tl-top"><span class="tl-time">08:00 TST（週一～五）</span><span class="pill primary">盤前快報</span></div>
+            <div class="tl-title">🌙 讀昨晚台指期夜盤，校準今天開盤方向</div>
+            <p class="tl-desc">夜盤 05:00 收完、09:00 現貨還沒開。抓近月 TX 夜盤漲跌，套用「250 日動態波動門檻」，把昨日訊號標上順風／逆風／中性，傳到 LINE 並上傳報告至 <code>/p/YYYY-MM-DD</code>。</p>
+          </button>
+          <button class="tl-item" data-slot="open">
+            <div class="tl-top"><span class="tl-time">09:00 – 13:30</span><span class="pill">人工時間</span></div>
+            <div class="tl-title">☕ 你看開盤量價，有買進就順手記進「持股監控」</div>
+            <p class="tl-desc">系統不會自動幫你下單。如果你照著策略真的買進某檔，就打開 Google Sheet『持股監控』下拉選股票、填進場日與均價，之後每天收盤它就會幫你盯停損／停利。</p>
+          </button>
+          <button class="tl-item" data-slot="daily">
+            <div class="tl-top"><span class="tl-time">14:30 TST（週一～五）</span><span class="pill buy">收盤選股＋監控</span></div>
+            <div class="tl-title">📊 逐檔跑各自策略、檢查看盤結果、更新驗證表</div>
+            <p class="tl-desc">
+              一次完成 6 件事：① 讀觀察清單（每檔可套用不同策略）② 算大盤 20/60 日線與夜盤動態濾鏡 ③ 個股評分 + ETF 免基本面 + 抓 PE/PB/殖利率/月營收 YoY ④ 更新『績效追蹤』⑤ 檢查『持股監控』出場提醒 ⑥ 自動把今天的盤前預判 vs 實際開收盤寫入『盤前驗證』，最後上傳 HTML 到 <code>/r/YYYY-MM-DD</code> 並推播 1 則重點摘要！
+            </p>
+          </button>
+          <button class="tl-item" data-slot="sync">
+            <div class="tl-top"><span class="tl-time">需要時手動執行</span><span class="pill watch">同步工具</span></div>
+            <div class="tl-title">🔄 新股票／新策略一鍵同步到下拉選單</div>
+            <p class="tl-desc">有新上市 ETF 或你在 <code>strategies/</code> 多寫了新策略？到 GitHub Actions 手動按一下 <code>Sync TW Stock Catalog</code> 或 <code>Sync Strategy Catalog</code>，下拉選單就自動更新。</p>
+          </button>
+        </div>
+      </div>
+
+      <div>
+        <div class="phone-mock">
+          <div class="phone-top"><span>08:00 / 14:30</span><span>LINE 實際通知預覽</span></div>
+          <div class="phone-tabs">
+            <button class="phone-tab active" data-msg="premarket">08:00 盤前快報</button>
+            <button class="phone-tab" data-msg="daily">14:30 每日選股</button>
+          </div>
+          <div class="line-bubble" id="line-preview"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- CH2: 選股評分 & ETF 模擬器 -->
+  <section id="scoring" class="reveal">
+    <div class="sec-head">
+      <div class="sec-tag">Chapter 02 · 選股大腦怎麼算分</div>
+      <h2>互動式選股評分模擬器（含 ETF 免基本面）</h2>
+      <p>
+        以前 ETF（像 <code>00981A</code>）因為沒有公司 EPS/ROE 財報，會被系統硬扣 18 分還永遠買不到。
+        現在只要是 <code>00</code> 開頭的 ETF，會<strong>自動略過基本面門檻，並把技術面與回測勝率按原比例重新加權</strong>！
+        你也可以直接點下面的「載入 00981A 實例」體驗前後差異。
+      </p>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <div class="tabs" id="sim-strategy-tabs">
+          <button class="tab-btn active" data-strat="default">預設波段 V3.2</button>
+          <button class="tab-btn" data-strat="conservative">保守型策略</button>
+          <button class="tab-btn" data-strat="long">長期價值存股</button>
+        </div>
+
+        <div class="toggle-row">
+          <button class="chip-toggle" id="sim-etf" type="button">🏷 這是 ETF（00 開頭）</button>
+          <button class="chip-toggle on" id="sim-fund" type="button">✅ 基本面達標（EPS/ROE）</button>
+        </div>
+
+        <div class="field">
+          <label><span>技術面分數（均線 / 布林 / KD / MACD + 量價）</span><strong id="lbl-tech">73 分</strong></label>
+          <input type="range" id="sim-tech" min="0" max="100" value="73">
+        </div>
+        <div class="field">
+          <label><span>歷史回測勝率（持有期結算）</span><strong id="lbl-wr">76%</strong></label>
+          <input type="range" id="sim-wr" min="0" max="100" value="76">
+        </div>
+
+        <div class="toggle-row">
+          <button class="chip-toggle on" id="sim-market-ok" type="button">🟢 大盤站上濾鏡均線</button>
+          <button class="chip-toggle on" id="sim-night-ok" type="button">⚪ 昨晚夜盤非大跌</button>
+        </div>
+
+        <div style="margin-top:12px; display:flex; flex-wrap:wrap; gap:8px;">
+          <button class="btn" id="preset-00981a" type="button">⚡ 載入 00981A 真實案例（切換 ETF 看差別）</button>
+          <button class="btn" id="preset-2330" type="button">💎 載入 2330 被大盤降級案例</button>
+        </div>
+
+        <div style="margin-top:16px;">
+          <div style="font-size:12px; color:var(--muted); font-weight:700;">目前實際生效權重分配</div>
+          <div class="weight-bar">
+            <div class="weight-seg" id="w-fund" style="background:var(--purple);width:30%"></div>
+            <div class="weight-seg" id="w-tech" style="background:var(--primary);width:30%"></div>
+            <div class="weight-seg" id="w-bt" style="background:var(--buy);width:40%"></div>
+          </div>
+          <div id="w-legend" style="font-size:12.5px; color:var(--muted);"></div>
+        </div>
+      </div>
+
+      <div class="card gauge-wrap">
+        <svg class="gauge-svg" viewBox="0 0 180 180" aria-label="綜合評分儀表">
+          <circle class="gauge-bg" cx="90" cy="90" r="74"></circle>
+          <circle class="gauge-fg" id="gauge-fg" cx="90" cy="90" r="74" stroke-dasharray="464.96" stroke-dashoffset="120"></circle>
+          <text x="90" y="84" text-anchor="middle" font-size="38" font-weight="800" fill="currentColor" id="gauge-score">74.7</text>
+          <text x="90" y="109" text-anchor="middle" font-size="13" font-weight="700" fill="var(--muted)" id="gauge-action">BUY</text>
+        </svg>
+        <div id="sim-badge" class="pill buy" style="font-size:14px;padding:5px 14px;">🟢 BUY — 建議進場</div>
+        <div class="verdict-box" id="sim-verdict"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- CH3: 夜盤實測數據 & 動態門檻 -->
+  <section id="night" class="reveal">
+    <div class="sec-head">
+      <div class="sec-tag">Chapter 03 · 真實數據驗證（2024-12-18 ～ 2026-12-22）</div>
+      <h2>夜盤到底準不準？我們直接回補了 488 天算給你看</h2>
+      <p>
+        日期對齊驗證 <code>lag=0 相關係數 = 0.754</code>（對比錯位一天的 <code>-0.127</code>）。
+        結果很有趣：<strong>夜盤大跌後高達 93.7% 真的收黑</strong>，代表大跌降級風控非常有用；
+        但<strong>平盤夜盤之後，收盤只有 29% 留在平盤內</strong>，開盤後一定要看實際量價！
+      </p>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+          <h3 style="margin:0;font-size:16px;">五級預判實測表現</h3>
+          <div class="tabs" style="margin:0;" id="chart-tabs">
+            <button class="tab-btn active" data-metric="hit">命中率 (%)</button>
+            <button class="tab-btn" data-metric="gap">平均開盤跳空 (%)</button>
+            <button class="tab-btn" data-metric="fade">開高走低/開低走高</button>
+          </div>
+        </div>
+        <div class="chart-wrap">
+          <div class="chart-tooltip" id="chart-tooltip"></div>
+          <svg id="night-chart" viewBox="0 0 540 280" style="width:100%;height:auto;display:block;"></svg>
+        </div>
+        <div id="chart-caption" style="font-size:12.5px;color:var(--muted);margin-top:8px;"></div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin:0 0 10px;font-size:16px;">為什麼改用「動態波動門檻」？</h3>
+        <p style="font-size:14px;color:var(--muted);margin-top:0;">
+          以前寫死的 <code>±0.5% / ±1.5%</code> 不會跟著大盤波動變動。現在改成取<strong>過去 250 個交易日（嚴格不含當日）|夜盤漲跌幅| 的百分位數 P40 / P80</strong>——就算遇到單日崩盤 3,000 點，也不會像標準差那樣被拉爆整年。
+        </p>
+
+        <div style="margin-top:14px;">
+          <div style="font-size:12.5px;font-weight:700;">舊版固定門檻（經驗常數）：±0.50% / ±1.50%</div>
+          <div class="band-strip">
+            <div class="band-seg" style="width:15%;background:#dc2626;">大跌</div>
+            <div class="band-seg" style="width:25%;background:#ea580c;">小跌</div>
+            <div class="band-seg" style="width:20%;background:#64748b;">平盤</div>
+            <div class="band-seg" style="width:25%;background:#16a34a;">小漲</div>
+            <div class="band-seg" style="width:15%;background:#059669;">大漲</div>
+          </div>
+        </div>
+
+        <div style="margin-top:14px;">
+          <div style="font-size:12.5px;font-weight:700;">新版 250 日實測動態門檻：±0.75% / ±1.74%</div>
+          <div class="band-strip">
+            <div class="band-seg" style="width:13%;background:#dc2626;">大跌63</div>
+            <div class="band-seg" style="width:14%;background:#ea580c;">小跌69</div>
+            <div class="band-seg" style="width:33%;background:#64748b;">平盤 162日</div>
+            <div class="band-seg" style="width:25%;background:#16a34a;">小漲122</div>
+            <div class="band-seg" style="width:15%;background:#059669;">大漲72</div>
+          </div>
+        </div>
+
+        <div style="margin-top:18px;padding:12px 14px;border-radius:12px;background:var(--surface-2);border:1px solid var(--border);font-size:13.5px;">
+          <strong>🧬 而且每檔個股也有自己的波動門檻！</strong><br>
+          系統直接用已抓到的近 120 日 K 線算出 <code>低波動 / 中波動 / 高波動</code>（P40 / P80）與 <code>14日 ATR%</code>（零額外 API）：
+          當昨晚夜盤只是溫和下跌、卻已經超過某檔低波動股自己的常態波動時，報告會主動標註提醒。
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- CH4: 持股出場監控試算器 -->
+  <section id="holdings" class="reveal">
+    <div class="sec-head">
+      <div class="sec-tag">Chapter 04 · 不只告訴你何時買，也幫你盯何時賣</div>
+      <h2>半自動「持股監控」出場規則試算器</h2>
+      <p>
+        實際下單買進後，填一列到 Google Sheet 的『持股監控』。每天 14:30 會檢查<strong>停損 / 停利 / 持有到期 / 移動回撤 / 跌破月線 / 放量滯漲</strong>。
+        沒填停損停利天數時，會<strong>自動繼承該檔在觀察清單採用的策略預設值</strong>。
+      </p>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <div class="grid-2" style="gap:12px;">
+          <div class="field"><label>買入均價</label><input type="number" id="h-entry" value="100" step="1"></div>
+          <div class="field"><label>今日收盤價</label><input type="number" id="h-close" value="103" step="1"></div>
+          <div class="field"><label>持有期間最高價</label><input type="number" id="h-high" value="109" step="1"></div>
+          <div class="field"><label>股數（算損益）</label><input type="number" id="h-shares" value="1000" step="100"></div>
+        </div>
+        <div class="field">
+          <label><span>已持有交易日（預設上限 20 日）</span><strong id="lbl-hdays">12 / 20 日</strong></label>
+          <input type="range" id="h-days" min="0" max="25" value="12">
+        </div>
+        <div class="toggle-row">
+          <button class="chip-toggle" id="h-below-ma20" type="button">📉 收盤跌破月線 (MA20)</button>
+          <button class="chip-toggle" id="h-dist" type="button">⚠️ 出現放量滯漲</button>
+        </div>
+        <div style="font-size:12.5px;color:var(--muted);">* 試算使用預設策略：停損 <code>-8%</code> / 停利 <code>+10%</code> / 上限 <code>20 日</code> / 高點獲利達 <code>+6%</code> 後回撤 <code>≥5%</code> 警戒。</div>
+      </div>
+
+      <div class="card" style="display:flex;flex-direction:column;justify-content:center;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;">
+          <span id="h-pill" class="pill watch" style="font-size:15px;padding:6px 14px;">WARN 警示</span>
+          <strong id="h-pnl" style="font-size:24px;">+3.0% (+3,000 元)</strong>
+        </div>
+        <div id="h-metrics" style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:14px;"></div>
+        <div class="verdict-box" id="h-reasons"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- CH5: Google Sheet 正體中文設計 -->
+  <section id="sheets" class="reveal">
+    <div class="sec-head">
+      <div class="sec-tag">Chapter 05 · 像 App 一樣好用的試算表</div>
+      <h2>正體中文 Google Sheet 與下拉選單設計</h2>
+      <p>所有分頁和欄位都已無損轉成正體中文，前方加底線 <code>_</code> 的是<strong>下拉選單資料來源分頁</strong>。新增股票不用背代號也不用怕打錯字。</p>
+    </div>
+
+    <div class="card">
+      <div class="tabs" id="sheet-tabs">
+        <button class="tab-btn active" data-sheet="watchlist">觀察清單</button>
+        <button class="tab-btn" data-sheet="holdings">持股監控</button>
+        <button class="tab-btn" data-sheet="signals">每日訊號</button>
+        <button class="tab-btn" data-sheet="perf">績效追蹤</button>
+        <button class="tab-btn" data-sheet="night">盤前驗證</button>
+        <button class="tab-btn" data-sheet="lookups">_下拉來源分頁 (8)</button>
+      </div>
+      <div id="sheet-detail" class="grid-2-wide" style="align-items:start;"></div>
+    </div>
+  </section>
+
+  <!-- CH6: 策略庫比較 -->
+  <section id="strategies" class="reveal">
+    <div class="sec-head">
+      <div class="sec-tag">Chapter 06 · 一檔一策略</div>
+      <h2>三組內建／AI 策略差在哪？</h2>
+      <p>你在 <code>觀察清單</code> 的 F 欄「採用策略」就能幫每檔股票各自挑策略。甚至連<strong>大盤濾鏡週期（月線 vs 季線）、停損停利、持股繼承、績效到期日</strong>都會跟著各自走！</p>
+    </div>
+
+    <div class="grid-3">
+      <div class="card">
+        <div class="pill primary" style="margin-bottom:8px;">default · 內建</div>
+        <h3 style="margin:0 0 6px;">預設策略 V3.2</h3>
+        <p style="font-size:13.5px;color:var(--muted);margin:0 0 12px;">均衡型波段短線，適合大多數成長股與想看技術轉折的 ETF。</p>
+        <div style="font-size:13px;line-height:1.8;">
+          • 門檻：EPS &gt; 5 / ROE &gt; 15% / BUY ≥ 65<br>
+          • 權重：基 <strong>30%</strong> / 技 <strong>30%</strong> / 回 <strong>40%</strong><br>
+          • 出場：<code>-8%</code> / <code>+10%</code> / 持有 <strong>20 日</strong><br>
+          • 濾鏡：加權 <strong>20 日月線</strong>（3 年回測）
+        </div>
+      </div>
+      <div class="card">
+        <div class="pill buy" style="margin-bottom:8px;">conservative · 內建</div>
+        <h3 style="margin:0 0 6px;">保守型策略</h3>
+        <p style="font-size:13.5px;color:var(--muted);margin:0 0 12px;">資金保護優先，提高篩選門檻、嚴格停損，降低大虧機率。</p>
+        <div style="font-size:13px;line-height:1.8;">
+          • 門檻：EPS &gt; 8 / ROE &gt; 20% / BUY ≥ 75<br>
+          • 權重：基 <strong>40%</strong> / 技 <strong>25%</strong> / 回 <strong>35%</strong><br>
+          • 出場：<code>-5%</code> / <code>+8%</code> / 持有 <strong>15 日</strong><br>
+          • 濾鏡：加權 <strong>20 日月線</strong>（3 年回測）
+        </div>
+      </div>
+      <div class="card">
+        <div class="pill watch" style="margin-bottom:8px;">s-cf230017 · AI 生成</div>
+        <h3 style="margin:0 0 6px;">長期價值存股穩健策略</h3>
+        <p style="font-size:13.5px;color:var(--muted);margin:0 0 12px;">拉長持有週期、重視長期勝率與基本面，關掉短線 KD／布林。</p>
+        <div style="font-size:13px;line-height:1.8;">
+          • 門檻：EPS &gt; 5 / ROE &gt; 15% / BUY ≥ 75<br>
+          • 權重：基 <strong>40%</strong> / 技 <strong>10%</strong> / 回 <strong>50%</strong><br>
+          • 出場：<code>-8%</code> / <code>+15%</code> / 持有 <strong>90 日</strong><br>
+          • 濾鏡：加權 <strong>60 日季線</strong>（5 年回測）
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- CH7: 系統架構圖 -->
+  <section id="arch" class="reveal">
+    <div class="sec-head">
+      <div class="sec-tag">Chapter 07 · 背後怎麼接起來的</div>
+      <h2>零主機費的雲端自動化架構</h2>
+      <p>為什麼不用 GitHub 內建 Cron？因為 GitHub Cron 常延遲 10～40 分鐘，改用 <strong>Cloudflare Worker Cron</strong> 才能準時在 08:00 與 14:30 觸發，順便用同一隻 Worker + KV 託管手機版 HTML 報告！</p>
+    </div>
+
+    <div class="card" style="overflow-x:auto;">
+      <svg viewBox="0 0 920 265" style="width:100%;min-width:680px;height:auto;display:block;">
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+            <path d="M0,0 L8,4 L0,8 Z" fill="var(--primary)"/>
+          </marker>
+        </defs>
+        <!-- Connections -->
+        <line x1="185" y1="78" x2="295" y2="78" stroke="var(--primary)" stroke-width="2.5" class="flow-line" marker-end="url(#arrow)"/>
+        <line x1="485" y1="78" x2="590" y2="50" stroke="var(--primary)" stroke-width="2.2" class="flow-line" marker-end="url(#arrow)"/>
+        <line x1="485" y1="90" x2="590" y2="128" stroke="var(--primary)" stroke-width="2.2" class="flow-line" marker-end="url(#arrow)"/>
+        <line x1="485" y1="108" x2="590" y2="205" stroke="var(--primary)" stroke-width="2.2" class="flow-line" marker-end="url(#arrow)"/>
+        <path d="M390,126 L390,192 L185,192" fill="none" stroke="var(--buy)" stroke-width="2.2" class="flow-line" marker-end="url(#arrow)"/>
+
+        <!-- Nodes -->
+        <g transform="translate(15,34)">
+          <rect width="170" height="88" rx="14" fill="var(--surface-2)" stroke="var(--watch)" stroke-width="2"/>
+          <text x="85" y="30" text-anchor="middle" font-size="13" font-weight="800" fill="var(--watch)">Cloudflare Worker</text>
+          <text x="85" y="50" text-anchor="middle" font-size="11.5" fill="var(--text)">stock-cron-trigger</text>
+          <text x="85" y="69" text-anchor="middle" font-size="11" fill="var(--muted)">08:00 / 14:30 準時觸發</text>
+        </g>
+
+        <g transform="translate(15,152)">
+          <rect width="170" height="80" rx="14" fill="var(--buy-soft)" stroke="var(--buy)" stroke-width="2"/>
+          <text x="85" y="28" text-anchor="middle" font-size="13" font-weight="800" fill="var(--buy)">Worker KV 報告頁</text>
+          <text x="85" y="48" text-anchor="middle" font-size="11.5" fill="var(--text)">/p/日期  ·  /r/日期</text>
+          <text x="85" y="66" text-anchor="middle" font-size="10.5" fill="var(--muted)">保留 90 天 · CSP 安全標頭</text>
+        </g>
+
+        <g transform="translate(295,30)">
+          <rect width="190" height="96" rx="14" fill="var(--primary-soft)" stroke="var(--primary)" stroke-width="2"/>
+          <text x="95" y="30" text-anchor="middle" font-size="13.5" font-weight="800" fill="var(--primary)">GitHub Actions</text>
+          <text x="95" y="52" text-anchor="middle" font-size="11.5" fill="var(--text)">premarket.py · main.py</text>
+          <text x="95" y="72" text-anchor="middle" font-size="10.5" fill="var(--muted)">uv 執行 · 3 組 CI 把關</text>
+        </g>
+
+        <g transform="translate(590,14)">
+          <rect width="180" height="66" rx="14" fill="var(--surface-2)" stroke="var(--border)" stroke-width="1.8"/>
+          <text x="90" y="28" text-anchor="middle" font-size="13" font-weight="800" fill="var(--text)">FinMind API</text>
+          <text x="90" y="48" text-anchor="middle" font-size="11" fill="var(--muted)">日K · 財報 · 估值 · 月營收 · 夜盤</text>
+        </g>
+
+        <g transform="translate(590,94)">
+          <rect width="180" height="66" rx="14" fill="var(--surface-2)" stroke="var(--border)" stroke-width="1.8"/>
+          <text x="90" y="28" text-anchor="middle" font-size="13" font-weight="800" fill="var(--text)">Google Sheet</text>
+          <text x="90" y="48" text-anchor="middle" font-size="11" fill="var(--muted)">觀察/持股/訊號/績效/盤前驗證</text>
+        </g>
+
+        <g transform="translate(590,174)">
+          <rect width="180" height="66" rx="14" fill="var(--buy-soft)" stroke="var(--buy)" stroke-width="1.8"/>
+          <text x="90" y="28" text-anchor="middle" font-size="13" font-weight="800" fill="var(--buy)">LINE / Telegram</text>
+          <text x="90" y="48" text-anchor="middle" font-size="11" fill="var(--muted)">單則重點摘要 + 報告連結</text>
+        </g>
+
+        <g transform="translate(790,94)">
+          <rect width="115" height="66" rx="14" fill="var(--surface-2)" stroke="var(--purple)" stroke-width="1.8"/>
+          <text x="57" y="28" text-anchor="middle" font-size="12.5" font-weight="800" fill="var(--purple)">Web UI</text>
+          <text x="57" y="47" text-anchor="middle" font-size="10.5" fill="var(--muted)">FastAPI+Next.js</text>
+        </g>
+        <line x1="770" y1="127" x2="790" y2="127" stroke="var(--purple)" stroke-width="2" stroke-dasharray="4 3"/>
+      </svg>
+    </div>
+  </section>
+
+  <!-- CH8: FAQ & Checklist -->
+  <section id="faq" class="reveal">
+    <div class="sec-head">
+      <div class="sec-tag">Chapter 08 · 常見疑問與日常使用</div>
+      <h2>你可能想問的問題</h2>
+    </div>
+
+    <div class="grid-2-wide">
+      <div>
+        <details class="faq" open>
+          <summary>為什麼通知裡提到的「第 5 則成績單」以前沒收過？</summary>
+          <p>舊版只有在 Google Sheet『績效追蹤』有 <strong>5 筆以上完成 20 交易日追蹤</strong> 的 BUY 訊號時，才會多發第 5 則訊息。新版已經把它搬進 HTML 報告裡面，以後就算滿 5 筆也固定只發 1 則 LINE 摘要。</p>
+        </details>
+        <details class="faq">
+          <summary>系統只有買入建議嗎？有沒有賣出建議？</summary>
+          <p>選股端（『觀察清單』）是偏多的 <code>BUY / WATCH / SKIP</code>；賣出／出場建議做在<strong>半自動『持股監控』</strong>——你把實際買進部位填進去，每天 14:30 就會檢查停損、停利、持有到期、高點回撤、跌破月線與放量滯漲。</p>
+        </details>
+        <details class="faq">
+          <summary>ETF（像 0050、00981A）沒有 EPS / ROE 會不會失真？</summary>
+          <p>不會了！系統會自動辨識 <code>00</code> 開頭的 ETF，跳過財報 API 與 EPS/ROE 硬門檻，權重自動改按「技術面 : 回測勝率」原比例重新計算，也不再顯示「基本面未過門檻」。</p>
+        </details>
+        <details class="faq">
+          <summary>報告連結沒有登入保護，會有安全疑慮嗎？</summary>
+          <p>連結採簡短好記的日期格式（<code>/r/YYYY-MM-DD</code>、<code>/p/YYYY-MM-DD</code>），方便你回頭查特定日期。HTML 報告內只有公開行情與策略分析、<strong>完全不含任何 API Key 或個人帳戶資訊</strong>，並加上了 <code>noindex, nofollow</code> 與嚴格 CSP 安全標頭；上傳端點 <code>PUT /api/reports</code> 則以 Bearer Token 常數時間驗證保護。</p>
+        </details>
+        <details class="faq">
+          <summary>為什麼不能直接改 B、C、D 欄的代號／名稱／類股？</summary>
+          <p>因為『觀察清單』的 B/C/D 欄是用 <code>ARRAYFORMULA + VLOOKUP</code> 自動展開的！手動改文字會擋住整欄展開出現 <code>#REF!</code>。只要操作 <strong>A 欄「股票」下拉選單</strong>就好。</p>
+        </details>
+      </div>
+
+      <div class="card">
+        <h3 style="margin:0 0 12px;font-size:16px;">✅ 日常操作小清單（點一下可打勾）</h3>
+        <div id="checklist"></div>
+        <button class="btn" id="chk-reset" type="button" style="margin-top:8px;font-size:12.5px;padding:6px 12px;">重設勾選狀態</button>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  stock-strategies-only · 本頁為靜態自包含說明文件（零外部 CDN，可離線雙擊開啟）<br>
+  以上策略訊號與統計僅供學習研究參考，投資決策請自行判斷。
+</footer>
+
+<script>
+(() => {
+  /* === 1. 主題切換 === */
+  const html = document.documentElement;
+  const themeBtn = document.getElementById("theme-toggle");
+  const savedTheme = localStorage.getItem("doc-theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  const applyTheme = (t) => {
+    html.setAttribute("data-theme", t);
+    themeBtn.textContent = t === "dark" ? "☀️ 淺色" : "🌙 深色";
+    localStorage.setItem("doc-theme", t);
+  };
+  applyTheme(savedTheme);
+  themeBtn.addEventListener("click", () => applyTheme(html.getAttribute("data-theme") === "dark" ? "light" : "dark"));
+
+  /* === 2. 閱讀進度條 & 捲動動畫 & 導航高亮 === */
+  const pBar = document.getElementById("progress-bar");
+  const navLinks = [...document.querySelectorAll("#nav-links a")];
+  const sections = navLinks.map((a) => document.querySelector(a.getAttribute("href"))).filter(Boolean);
+  window.addEventListener("scroll", () => {
+    const h = document.documentElement.scrollHeight - window.innerHeight;
+    pBar.style.width = h > 0 ? `${Math.min(100, (scrollY / h) * 100)}%` : "0%";
+    let current = "";
+    for (const s of sections) {
+      if (scrollY >= s.offsetTop - 140) current = "#" + s.id;
+    }
+    navLinks.forEach((a) => a.classList.toggle("active", a.getAttribute("href") === current));
+  }, { passive: true });
+
+  const io = new IntersectionObserver((entries) => {
+    entries.forEach((e) => { if (e.isIntersecting) e.target.classList.add("visible"); });
+  }, { threshold: 0.1 });
+  document.querySelectorAll(".reveal").forEach((el) => io.observe(el));
+
+  /* === 3. Hero 數字計數動畫 === */
+  document.querySelectorAll("[data-count]").forEach((el) => {
+    const target = Number(el.dataset.count);
+    const dec = Number(el.dataset.decimal || 0);
+    const suffix = el.dataset.suffix || "";
+    const start = performance.now();
+    const dur = 950;
+    const tick = (now) => {
+      const p = Math.min(1, (now - start) / dur);
+      const eased = 1 - Math.pow(1 - p, 3);
+      const val = target * eased;
+      el.textContent = (dec ? val.toFixed(dec) : Math.round(val).toLocaleString()) + suffix;
+      if (p < 1) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+
+  /* === 4. 時間軸與 LINE 手機預覽 === */
+  const lineMessages = {
+    premarket: `🌙 盤前快報 2026/12/23 (週三)
+🟢 台指期夜盤 +0.88%（+340 點・小漲｜門檻 ±0.75%/±1.74%）
+預判：今日開盤偏多，可留意強勢股表態
+
+📋 昨日訊號：BUY 0・WATCH 5（2026-12-22）
+🟡 2330 台積電 (77.8分) · 順風🟢
+🟡 00981A 主動統一台股增長 (74.7分) · 順風🟢
+🟡 2855 統一證 (53.9分) · 順風🟢
+
+📄 詳細盤前報告（開盤劇本／完整清單）：
+https://stock-cron-trigger.eeyellow.workers.dev/p/2026-12-23`,
+    daily: `📊 每日選股摘要 2026/12/23
+掃描 10 檔｜BUY 0・WATCH 5・SKIP 5
+
+🎯 🔴 加權 38667 跌破 20 日線 (-0.9%)，BUY 全數降為 WATCH
+🌙 ⚪ 昨晚夜盤 -0.03%（平盤・中性｜門檻 ±0.75%/±1.74%）
+
+💼 持股監控（1 檔）：全數續抱（1 檔）
+
+🟢 BUY：無符合全部條件的標的
+
+🟡 WATCH TOP 3（共 5 檔）
+• 2330 台積電 (77.8分)
+  參考 2195 → 損 2019.4 / 標 2414.5
+  大盤跌破月線降級｜勝率 73%
+• 00981A 主動統一台股增長 (74.7分)
+  參考 21.16 → 損 19.47 / 標 23.28
+  大盤跌破月線降級｜勝率 76%｜縮量柱+低量柱
+• 2855 統一證 (53.9分)
+  參考 48.85 → 損 44.94 / 標 53.74
+  基本面未達標｜勝率 58%
+
+📄 完整報告（類股排名／操作建議／量價解析）：
+https://stock-cron-trigger.eeyellow.workers.dev/r/2026-12-23`
+  };
+  const previewEl = document.getElementById("line-preview");
+  const phoneTabs = document.querySelectorAll(".phone-tab");
+  const setPhoneMsg = (k) => {
+    phoneTabs.forEach((b) => b.classList.toggle("active", b.dataset.msg === k));
+    previewEl.textContent = lineMessages[k];
+  };
+  setPhoneMsg("premarket");
+  phoneTabs.forEach((b) => b.addEventListener("click", () => setPhoneMsg(b.dataset.msg)));
+  document.querySelectorAll(".tl-item").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".tl-item").forEach((x) => x.classList.remove("active"));
+      btn.classList.add("active");
+      setPhoneMsg(btn.dataset.slot === "pm" || btn.dataset.slot === "open" ? "premarket" : "daily");
+    });
+  });
+
+  /* === 5. 選股評分模擬器 === */
+  const STRATS = {
+    default: { name: "預設波段 V3.2", wf: 0.3, wt: 0.3, wb: 0.4, minTotal: 65, minTech: 50, ma: 20 },
+    conservative: { name: "保守型策略", wf: 0.4, wt: 0.25, wb: 0.35, minTotal: 75, minTech: 55, ma: 20 },
+    long: { name: "長期價值存股", wf: 0.4, wt: 0.1, wb: 0.5, minTotal: 75, minTech: 30, ma: 60 },
+  };
+  let simState = { strat: "default", isEtf: false, fundPass: true, marketOk: true, nightOk: true };
+  const techInput = document.getElementById("sim-tech");
+  const wrInput = document.getElementById("sim-wr");
+  const etfBtn = document.getElementById("sim-etf");
+  const fundBtn = document.getElementById("sim-fund");
+  const marketBtn = document.getElementById("sim-market-ok");
+  const nightBtn = document.getElementById("sim-night-ok");
+
+  function renderSim() {
+    const st = STRATS[simState.strat];
+    const tech = Number(techInput.value);
+    const wr = Number(wrInput.value);
+    document.getElementById("lbl-tech").textContent = `${tech} 分`;
+    document.getElementById("lbl-wr").textContent = `${wr}%`;
+    etfBtn.classList.toggle("on", simState.isEtf);
+    fundBtn.classList.toggle("on", simState.fundPass);
+    fundBtn.disabled = simState.isEtf;
+    fundBtn.style.opacity = simState.isEtf ? "0.45" : "1";
+    marketBtn.classList.toggle("on", simState.marketOk);
+    marketBtn.textContent = simState.marketOk ? `🟢 大盤站上 ${st.ma} 日線` : `🔴 大盤跌破 ${st.ma} 日線`;
+    nightBtn.classList.toggle("on", simState.nightOk);
+    nightBtn.textContent = simState.nightOk ? "⚪ 昨晚夜盤非大跌" : "🔴 昨晚夜盤大跌";
+
+    let wf, wt, wb, score;
+    if (simState.isEtf) {
+      wf = 0;
+      const sum = st.wt + st.wb;
+      wt = st.wt / sum;
+      wb = st.wb / sum;
+      score = +(wt * tech + wb * wr).toFixed(1);
+    } else {
+      wf = st.wf; wt = st.wt; wb = st.wb;
+      const fundScore = simState.fundPass ? 100 : 40;
+      score = +(wf * fundScore + wt * tech + wb * wr).toFixed(1);
+    }
+
+    document.getElementById("w-fund").style.width = `${wf * 100}%`;
+    document.getElementById("w-tech").style.width = `${wt * 100}%`;
+    document.getElementById("w-bt").style.width = `${wb * 100}%`;
+    document.getElementById("w-legend").textContent =
+      `基本面 ${(wf * 100).toFixed(0)}% ｜ 技術面 ${(wt * 100).toFixed(1)}% ｜ 回測 ${(wb * 100).toFixed(1)}%`;
+
+    const reasons = [];
+    const fundGate = simState.isEtf || simState.fundPass;
+    if (!fundGate) reasons.push("基本面未達標");
+    if (tech < st.minTech) reasons.push(`技術分 ${tech} < ${st.minTech}`);
+    if (score < st.minTotal) reasons.push(`綜合分 ${score} < ${st.minTotal}`);
+
+    let action = "SKIP";
+    if (score >= st.minTotal && fundGate && tech >= st.minTech) action = "BUY";
+    else if (score >= 50) action = "WATCH";
+
+    const downgrades = [];
+    if (action === "BUY" && !simState.marketOk) { action = "WATCH"; downgrades.push(`大盤跌破 ${st.ma} 日線，自動降為 WATCH`); }
+    if (action === "BUY" && !simState.nightOk) { action = "WATCH"; downgrades.push("昨晚夜盤大跌，自動降為 WATCH"); }
+
+    const circ = 2 * Math.PI * 74;
+    const fg = document.getElementById("gauge-fg");
+    fg.style.strokeDashoffset = `${circ * (1 - Math.max(0, Math.min(100, score)) / 100)}`;
+    const color = action === "BUY" ? "var(--buy)" : action === "WATCH" ? "var(--watch)" : "var(--muted)";
+    fg.style.stroke = color;
+    document.getElementById("gauge-score").textContent = score.toFixed(1);
+    document.getElementById("gauge-action").textContent = action;
+
+    const badge = document.getElementById("sim-badge");
+    badge.className = "pill " + (action === "BUY" ? "buy" : action === "WATCH" ? "watch" : "");
+    badge.textContent = action === "BUY" ? "🟢 BUY — 建議進場" : action === "WATCH" ? "🟡 WATCH — 持續觀察" : "⚪ SKIP — 暫不考慮";
+
+    const detailLines = [...downgrades, ...reasons];
+    document.getElementById("sim-verdict").innerHTML =
+      `<strong>策略：</strong>${st.name}${simState.isEtf ? "（ETF 免基本面模式）" : ""}<br>` +
+      `<strong>判定說明：</strong>${detailLines.length ? detailLines.join(" ／ ") : (simState.isEtf ? "技術與回測條件皆達標（ETF 免基本面）" : "所有條件皆達標")}`;
+  }
+
+  document.querySelectorAll("#sim-strategy-tabs .tab-btn").forEach((b) => {
+    b.addEventListener("click", () => {
+      document.querySelectorAll("#sim-strategy-tabs .tab-btn").forEach((x) => x.classList.remove("active"));
+      b.classList.add("active");
+      simState.strat = b.dataset.strat;
+      renderSim();
+    });
+  });
+  techInput.addEventListener("input", renderSim);
+  wrInput.addEventListener("input", renderSim);
+  etfBtn.addEventListener("click", () => { simState.isEtf = !simState.isEtf; renderSim(); });
+  fundBtn.addEventListener("click", () => { simState.fundPass = !simState.fundPass; renderSim(); });
+  marketBtn.addEventListener("click", () => { simState.marketOk = !simState.marketOk; renderSim(); });
+  nightBtn.addEventListener("click", () => { simState.nightOk = !simState.nightOk; renderSim(); });
+  document.getElementById("preset-00981a").addEventListener("click", () => {
+    simState = { strat: "default", isEtf: false, fundPass: false, marketOk: true, nightOk: true };
+    document.querySelectorAll("#sim-strategy-tabs .tab-btn").forEach((x) => x.classList.toggle("active", x.dataset.strat === "default"));
+    techInput.value = 73; wrInput.value = 76;
+    renderSim();
+  });
+  document.getElementById("preset-2330").addEventListener("click", () => {
+    simState = { strat: "default", isEtf: false, fundPass: true, marketOk: false, nightOk: true };
+    document.querySelectorAll("#sim-strategy-tabs .tab-btn").forEach((x) => x.classList.toggle("active", x.dataset.strat === "default"));
+    techInput.value = 62; wrInput.value = 73;
+    renderSim();
+  });
+  renderSim();
+
+  /* === 6. 真實 2 年夜盤實測 SVG 圖表 === */
+  const NIGHT_DATA = [
+    { label: "大漲", count: 72, openHit: 100.0, closeHit: 90.3, avgGap: 1.09, fade: 26.4, fadeLbl: "開高走低" },
+    { label: "小漲", count: 122, openHit: 91.8, closeHit: 77.0, avgGap: 0.37, fade: 30.3, fadeLbl: "開高走低" },
+    { label: "平盤", count: 162, openHit: 72.8, closeHit: 29.0, avgGap: 0.07, fade: null, fadeLbl: "—" },
+    { label: "小跌", count: 69, openHit: 85.5, closeHit: 73.9, avgGap: -0.33, fade: 26.1, fadeLbl: "開低走高" },
+    { label: "大跌", count: 63, openHit: 93.7, closeHit: 93.7, avgGap: -0.80, fade: 20.6, fadeLbl: "開低走高" },
+  ];
+  const chartSvg = document.getElementById("night-chart");
+  const tooltip = document.getElementById("chart-tooltip");
+  const caption = document.getElementById("chart-caption");
+
+  function renderNightChart(metric) {
+    const W = 540, H = 280, padL = 44, padR = 16, padT = 20, padB = 46;
+    const plotW = W - padL - padR, plotH = H - padT - padB;
+    const svgNS = "http://www.w3.org/2000/svg";
+    chartSvg.innerHTML = "";
+    const mk = (tag, attrs = {}, text = "") => {
+      const el = document.createElementNS(svgNS, tag);
+      Object.entries(attrs).forEach(([k, v]) => el.setAttribute(k, v));
+      if (text) el.textContent = text;
+      return el;
+    };
+
+    const showTip = (e, html) => {
+      const box = chartSvg.parentElement.getBoundingClientRect();
+      tooltip.innerHTML = html;
+      tooltip.style.opacity = "1";
+      tooltip.style.left = `${Math.min(box.width - 170, Math.max(8, e.clientX - box.left + 12))}px`;
+      tooltip.style.top = `${Math.max(8, e.clientY - box.top - 10)}px`;
+    };
+    const hideTip = () => { tooltip.style.opacity = "0"; };
+
+    if (metric === "hit") {
+      [0, 25, 50, 75, 100].forEach((t) => {
+        const y = padT + plotH * (1 - t / 100);
+        chartSvg.appendChild(mk("line", { x1: padL, y1: y, x2: W - padR, y2: y, stroke: "var(--border)", "stroke-dasharray": t ? "3 3" : "" }));
+        chartSvg.appendChild(mk("text", { x: padL - 6, y: y + 4, "text-anchor": "end", "font-size": 11, fill: "var(--muted)" }, `${t}%`));
+      });
+      NIGHT_DATA.forEach((d, i) => {
+        const gw = plotW / NIGHT_DATA.length;
+        const cx = padL + gw * i + gw / 2;
+        const bw = 26;
+        const h1 = plotH * (d.openHit / 100), h2 = plotH * (d.closeHit / 100);
+        const b1 = mk("rect", { class: "chart-bar", x: cx - bw - 2, y: padT + plotH - h1, width: bw, height: h1, rx: 5, fill: "var(--primary)" });
+        const b2 = mk("rect", { class: "chart-bar", x: cx + 2, y: padT + plotH - h2, width: bw, height: h2, rx: 5, fill: "var(--buy)" });
+        const tip = `<strong>${d.label}（${d.count} 日）</strong><br>開盤命中：${d.openHit}%<br>收盤命中：${d.closeHit}%`;
+        b1.addEventListener("mousemove", (e) => showTip(e, tip)); b1.addEventListener("mouseleave", hideTip);
+        b2.addEventListener("mousemove", (e) => showTip(e, tip)); b2.addEventListener("mouseleave", hideTip);
+        chartSvg.append(b1, b2);
+        chartSvg.appendChild(mk("text", { x: cx - bw / 2 - 2, y: padT + plotH - h1 - 5, "text-anchor": "middle", "font-size": 10, fill: "var(--primary)", "font-weight": 700 }, d.openHit.toFixed(0)));
+        chartSvg.appendChild(mk("text", { x: cx + bw / 2 + 2, y: padT + plotH - h2 - 5, "text-anchor": "middle", "font-size": 10, fill: "var(--buy)", "font-weight": 700 }, d.closeHit.toFixed(0)));
+        chartSvg.appendChild(mk("text", { x: cx, y: H - 22, "text-anchor": "middle", "font-size": 12, "font-weight": 700, fill: "var(--text)" }, d.label));
+        chartSvg.appendChild(mk("text", { x: cx, y: H - 7, "text-anchor": "middle", "font-size": 10, fill: "var(--muted)" }, `${d.count}日`));
+      });
+      caption.innerHTML = '🔵 開盤方向命中率（整體 <strong>86.1%</strong>）　🟢 收盤方向命中率（整體 <strong>64.8%</strong>）';
+    } else if (metric === "gap") {
+      const zeroY = padT + plotH * 0.55;
+      [-1.0, -0.5, 0, 0.5, 1.0, 1.2].forEach((t) => {
+        if (Math.abs(t) > 1.1) return;
+        const y = zeroY - (t / 1.2) * (plotH * 0.5);
+        chartSvg.appendChild(mk("line", { x1: padL, y1: y, x2: W - padR, y2: y, stroke: t === 0 ? "var(--text)" : "var(--border)", "stroke-dasharray": t === 0 ? "" : "3 3" }));
+        chartSvg.appendChild(mk("text", { x: padL - 6, y: y + 4, "text-anchor": "end", "font-size": 11, fill: "var(--muted)" }, `${t > 0 ? "+" : ""}${t.toFixed(1)}%`));
+      });
+      NIGHT_DATA.forEach((d, i) => {
+        const gw = plotW / NIGHT_DATA.length, cx = padL + gw * i + gw / 2, bw = 42;
+        const h = Math.abs(d.avgGap / 1.2) * (plotH * 0.5);
+        const y = d.avgGap >= 0 ? zeroY - h : zeroY;
+        const color = d.avgGap >= 0 ? "var(--up)" : "var(--down)";
+        const bar = mk("rect", { class: "chart-bar", x: cx - bw / 2, y, width: bw, height: Math.max(3, h), rx: 6, fill: color });
+        bar.addEventListener("mousemove", (e) => showTip(e, `<strong>${d.label}（${d.count} 日）</strong><br>平均開盤跳空：${d.avgGap > 0 ? "+" : ""}${d.avgGap.toFixed(2)}%`));
+        bar.addEventListener("mouseleave", hideTip);
+        chartSvg.appendChild(bar);
+        chartSvg.appendChild(mk("text", { x: cx, y: d.avgGap >= 0 ? y - 6 : y + h + 13, "text-anchor": "middle", "font-size": 11, "font-weight": 700, fill: color }, `${d.avgGap > 0 ? "+" : ""}${d.avgGap.toFixed(2)}%`));
+        chartSvg.appendChild(mk("text", { x: cx, y: H - 14, "text-anchor": "middle", "font-size": 12, "font-weight": 700, fill: "var(--text)" }, d.label));
+      });
+      caption.textContent = "夜盤大漲平均帶動現貨跳空 +1.09%，大跌平均跳空 -0.80%（台股紅漲綠跌配色）。";
+    } else {
+      [0, 10, 20, 30, 40].forEach((t) => {
+        const y = padT + plotH * (1 - t / 40);
+        chartSvg.appendChild(mk("line", { x1: padL, y1: y, x2: W - padR, y2: y, stroke: "var(--border)", "stroke-dasharray": t ? "3 3" : "" }));
+        chartSvg.appendChild(mk("text", { x: padL - 6, y: y + 4, "text-anchor": "end", "font-size": 11, fill: "var(--muted)" }, `${t}%`));
+      });
+      NIGHT_DATA.forEach((d, i) => {
+        const gw = plotW / NIGHT_DATA.length, cx = padL + gw * i + gw / 2, bw = 42;
+        if (d.fade != null) {
+          const h = plotH * (d.fade / 40);
+          const color = d.fadeLbl === "開高走低" ? "var(--watch)" : "var(--purple)";
+          const bar = mk("rect", { class: "chart-bar", x: cx - bw / 2, y: padT + plotH - h, width: bw, height: h, rx: 6, fill: color });
+          bar.addEventListener("mousemove", (e) => showTip(e, `<strong>${d.label}（${d.count} 日）</strong><br>${d.fadeLbl}機率：${d.fade}%`));
+          bar.addEventListener("mouseleave", hideTip);
+          chartSvg.appendChild(bar);
+          chartSvg.appendChild(mk("text", { x: cx, y: padT + plotH - h - 6, "text-anchor": "middle", "font-size": 11, "font-weight": 700, fill: color }, `${d.fade}%`));
+        } else {
+          chartSvg.appendChild(mk("text", { x: cx, y: padT + plotH - 8, "text-anchor": "middle", "font-size": 11, fill: "var(--muted)" }, "N/A"));
+        }
+        chartSvg.appendChild(mk("text", { x: cx, y: H - 22, "text-anchor": "middle", "font-size": 12, "font-weight": 700, fill: "var(--text)" }, d.label));
+        chartSvg.appendChild(mk("text", { x: cx, y: H - 7, "text-anchor": "middle", "font-size": 10, fill: "var(--muted)" }, d.fadeLbl));
+      });
+      caption.textContent = "小漲日約 30.3% 會開高走低；大跌日也有約 20.6% 會開低走高。";
+    }
+  }
+  document.querySelectorAll("#chart-tabs .tab-btn").forEach((b) => {
+    b.addEventListener("click", () => {
+      document.querySelectorAll("#chart-tabs .tab-btn").forEach((x) => x.classList.remove("active"));
+      b.classList.add("active");
+      renderNightChart(b.dataset.metric);
+    });
+  });
+  renderNightChart("hit");
+
+  /* === 7. 持股出場監控試算器 === */
+  let hState = { belowMa20: false, dist: false };
+  const hEntry = document.getElementById("h-entry");
+  const hClose = document.getElementById("h-close");
+  const hHigh = document.getElementById("h-high");
+  const hShares = document.getElementById("h-shares");
+  const hDays = document.getElementById("h-days");
+  const hMaBtn = document.getElementById("h-below-ma20");
+  const hDistBtn = document.getElementById("h-dist");
+
+  function renderHold() {
+    const entry = Math.max(0.01, Number(hEntry.value) || 100);
+    const close = Math.max(0.01, Number(hClose.value) || 100);
+    const high = Math.max(close, Number(hHigh.value) || close);
+    const shares = Math.max(0, Number(hShares.value) || 0);
+    const days = Number(hDays.value);
+    document.getElementById("lbl-hdays").textContent = `${days} / 20 日`;
+    hMaBtn.classList.toggle("on", hState.belowMa20);
+    hDistBtn.classList.toggle("on", hState.dist);
+
+    const stop = +(entry * 0.92).toFixed(2);
+    const target = +(entry * 1.10).toFixed(2);
+    const ret = (close / entry - 1) * 100;
+    const pnl = Math.round((close - entry) * shares);
+    const peakRet = (high / entry - 1) * 100;
+    const dd = (close / high - 1) * 100;
+
+    const sells = [], warns = [], notes = [];
+    if (close <= stop) sells.push(`觸及停損 -8%（${stop}）`);
+    if (close >= target) sells.push(`觸及停利 +10%（${target}）`);
+    else if (high >= target) notes.push(`盤中曾達目標價 ${target}`);
+    if (days >= 20) sells.push(`持有滿 ${days} 交易日到期`);
+    if (peakRet >= 6 && dd <= -5) warns.push(`高點 ${high} 回撤 ${dd.toFixed(1)}%（留意鎖利）`);
+    if (hState.belowMa20) warns.push("跌破月線（MA20）");
+    if (hState.dist) warns.push("出現放量滯漲（高檔爆量疑似出貨）");
+
+    let act = "HOLD";
+    if (sells.length) act = "SELL";
+    else if (warns.length) act = "WARN";
+
+    const pill = document.getElementById("h-pill");
+    pill.className = "pill " + (act === "SELL" ? "sell" : act === "WARN" ? "watch" : "buy");
+    pill.textContent = act === "SELL" ? "🔴 SELL — 建議出場" : act === "WARN" ? "🟠 WARN — 留意減碼" : "🟢 HOLD — 續抱";
+
+    const pnlEl = document.getElementById("h-pnl");
+    pnlEl.textContent = `${ret >= 0 ? "+" : ""}${ret.toFixed(1)}% (${pnl >= 0 ? "+" : ""}${pnl.toLocaleString()} 元)`;
+    pnlEl.style.color = ret >= 0 ? "var(--up)" : "var(--down)";
+
+    document.getElementById("h-metrics").innerHTML = `
+      <div style="background:var(--surface-2);padding:8px 10px;border-radius:10px;border:1px solid var(--border);"><div style="font-size:11px;color:var(--muted);">停損價</div><strong style="color:var(--down);">${stop}</strong></div>
+      <div style="background:var(--surface-2);padding:8px 10px;border-radius:10px;border:1px solid var(--border);"><div style="font-size:11px;color:var(--muted);">停利價</div><strong style="color:var(--up);">${target}</strong></div>
+      <div style="background:var(--surface-2);padding:8px 10px;border-radius:10px;border:1px solid var(--border);"><div style="font-size:11px;color:var(--muted);">高點回撤</div><strong>${dd.toFixed(1)}%</strong></div>
+    `;
+    const all = [...sells.map((x) => "🔴 " + x), ...warns.map((x) => "🟠 " + x), ...notes.map((x) => "ℹ️ " + x)];
+    document.getElementById("h-reasons").innerHTML = all.length
+      ? all.join("<br>")
+      : "✅ 未觸及任何停損、停利、到期或轉弱警示，維持續抱。";
+  }
+  [hEntry, hClose, hHigh, hShares, hDays].forEach((el) => el.addEventListener("input", renderHold));
+  hMaBtn.addEventListener("click", () => { hState.belowMa20 = !hState.belowMa20; renderHold(); });
+  hDistBtn.addEventListener("click", () => { hState.dist = !hState.dist; renderHold(); });
+  renderHold();
+
+  /* === 8. Google Sheet 分頁互動瀏覽 & 搜尋 Demo === */
+  const SHEETS = {
+    watchlist: {
+      desc: "<strong>你平常唯一需要維護的主表之一。</strong>新增股票只要填 <strong>A 欄下拉「股票」</strong>、<strong>E 欄「啟用狀態」</strong>、<strong>F 欄「採用策略」</strong>，B/C/D 三欄全部由 <code>ARRAYFORMULA + VLOOKUP</code> 自動帶出。",
+      cols: [
+        ["股票", "嚴格下拉 ← _台股清單", "打代號或中文都能搜"],
+        ["股票代號", "自動公式（純文字）", "保留 0050 / 00981A 前導零"],
+        ["股票名稱", "自動公式", "請勿手動修改避免 #REF!"],
+        ["類股分類", "自動公式（官方產業別）", "如 半導體業、ETF、金融保險"],
+        ["啟用狀態", "下拉：啟用 / 停用", "停用可保留歷史不刪除"],
+        ["採用策略", "下拉 ← _策略清單", "每檔可選不同策略"],
+      ],
+      demo: true,
+    },
+    holdings: {
+      desc: "<strong>半自動真實持股表。</strong>真的下單買進後才填進來；停損%、停利%、最大持有交易日留空時，會<strong>自動繼承該股在『觀察清單』採用的策略設定</strong>。",
+      cols: [
+        ["股票", "嚴格下拉 ← _台股清單", "自動帶出代號／名稱"],
+        ["買進日期 / 均價", "必填", "用來算報酬率與持有天數"],
+        ["股數", "選填", "有填才會算未實現損益金額"],
+        ["停損% / 停利% / 最大持有日", "選填", "留空繼承觀察清單策略"],
+        ["持股狀態", "下拉：持有中 / 已出場", "賣出後改為已出場"],
+        ["備註", "選填", "自由記錄交易想法"],
+      ],
+    },
+    signals: {
+      desc: "<strong>每日 14:30 自動追加。</strong>08:00 的盤前快報會直接讀這裡最新一批有 BUY/WATCH 的紀錄，疊上夜盤順風／逆風。",
+      cols: [
+        ["日期 / 股票代號 / 股票名稱", "自動寫入", "—"],
+        ["訊號", "下拉 ← _訊號類型", "BUY / WATCH / SKIP / ERROR"],
+        ["綜合分數 / 參考進場價 / 停損 / 目標 / 風報比 / 建議部位%", "自動寫入", "依該股各自策略計算"],
+        ["回測勝率 / 樣本數 / 觸發訊號 / 風險註記", "自動寫入", "含大盤／夜盤降級原因"],
+      ],
+    },
+    perf: {
+      desc: "<strong>自動追蹤每個 BUY 訊號的實際績效。</strong>除了固定 T+5 / T+10 / T+20 檢查點外，還會快照並依該筆策略的停利／停損／持有日進行到期結算。",
+      cols: [
+        ["訊號日期 / 股票 / 訊號日收盤 / 實際進場價", "自動寫入", "T+1 開盤價為實際進場"],
+        ["T+5 / T+10 / T+20 日期・收盤・報酬%", "自動寫入", "統一基準檢查點"],
+        ["觸及停利 / 觸及停損 / 追蹤狀態", "下拉：Y/N・追蹤中/完成", "滿到期日即標記完成"],
+        ["採用策略 / 停利% / 停損% / 持有交易日 / 到期結算", "自動寫入", "支援不同週期策略混合統計"],
+      ],
+    },
+    night: {
+      desc: "<strong>已回補近 2 年 488 筆真實資料。</strong>每天 14:30 自動依日期去重追加當天紀錄，驗證夜盤動態門檻的準確度。",
+      cols: [
+        ["交易日期 / 合約月份 / 夜盤漲跌%・點數・收盤・量", "自動寫入", "排除價差單、取最大量近月"],
+        ["預判門檻小% / 大% / 預判分類 / 預判偏向", "自動寫入", "嚴格 point-in-time 動態門檻"],
+        ["加權昨收 / 開盤 / 收盤 / 開盤跳空% / 收盤漲跌% / 盤中%", "自動寫入", "真實 TAIEX 數據"],
+        ["開盤命中 / 收盤命中 / 開盤走勢", "自動寫入", "含開高走低／開低走高標記"],
+      ],
+    },
+    lookups: {
+      desc: "<strong>前方加 <code>_</code> 的 8 個資料來源分頁</strong>，統一供給所有主表的嚴格下拉選單，不會混進日常分析表裡。",
+      cols: [
+        ["_台股清單", "3,058 檔", "搜尋標籤、代號(純文字)、名稱、市場別、官方產業別"],
+        ["_類股清單", "51 項", "全市場官方產業分類參考清單"],
+        ["_策略清單", "3 組", "對應 strategies/*.json，改完跑 Sync Strategy Catalog"],
+        ["_啟用狀態", "2 項", "啟用 / 停用"],
+        ["_持股狀態", "2 項", "持有中 / 已出場"],
+        ["_訊號類型", "4 項", "BUY / WATCH / SKIP / ERROR"],
+        ["_追蹤狀態", "2 項", "追蹤中 / 完成"],
+        ["_是否選項", "2 項", "Y / N"],
+      ],
+    },
+  };
+  const DEMO_STOCKS = [
+    ["2330 台積電", "2330", "台積電", "半導體業"],
+    ["3231 緯創", "3231", "緯創", "電子工業"],
+    ["00981A 主動統一台股增長", "00981A", "主動統一台股增長", "ETF"],
+    ["00988A 主動統一全球創新", "00988A", "主動統一全球創新", "ETF"],
+    ["0050 元大台灣50", "0050", "元大台灣50", "ETF"],
+    ["2855 統一證", "2855", "統一證", "金融保險"],
+    ["1528 恩德", "1528", "恩德", "電機機械"],
+    ["2002 中鋼", "2002", "中鋼", "鋼鐵工業"],
+  ];
+
+  function renderSheet(key) {
+    const info = SHEETS[key];
+    const rowsHtml = info.cols.map(([c, t, d]) => `<tr><td><strong>${c}</strong></td><td>${t}</td><td style="color:var(--muted)">${d}</td></tr>`).join("");
+    const rightHtml = info.demo
+      ? `<div class="card" style="background:var(--surface-2);box-shadow:none;">
+          <div style="font-size:13px;font-weight:800;margin-bottom:8px;">🔎 體驗『股票』組合下拉搜尋</div>
+          <input type="text" id="demo-search" placeholder="試著輸入：台積、0098、統一…" value="0098">
+          <div class="combo-list" id="demo-list"></div>
+          <div id="demo-result" style="margin-top:10px;font-size:12.5px;color:var(--muted);">點上面一筆看看 B/C/D 欄會自動帶出什麼</div>
+        </div>`
+      : `<div class="card" style="background:var(--surface-2);box-shadow:none;">
+          <div style="font-size:13px;font-weight:800;margin-bottom:8px;">💡 維護小撇步</div>
+          <p style="font-size:13.5px;color:var(--muted);margin:0;">所有中文欄位都會由 <code>sheet.py</code> 在讀寫時自動轉成程式內部的英文 key，所以後端分析、API 與前端完全不需要跟著改欄位名稱。</p>
+        </div>`;
+    document.getElementById("sheet-detail").innerHTML = `
+      <div>
+        <p style="margin-top:0;font-size:14px;">${info.desc}</p>
+        <div class="tbl-wrap"><table><thead><tr><th>欄位 / 分頁</th><th>類型 / 筆數</th><th>說明</th></tr></thead><tbody>${rowsHtml}</tbody></table></div>
+      </div>
+      ${rightHtml}
+    `;
+    if (info.demo) {
+      const inp = document.getElementById("demo-search");
+      const listEl = document.getElementById("demo-list");
+      const resEl = document.getElementById("demo-result");
+      const updateList = () => {
+        const q = inp.value.trim().toLowerCase();
+        const hits = DEMO_STOCKS.filter((s) => s[0].toLowerCase().includes(q)).slice(0, 5);
+        listEl.innerHTML = hits.length
+          ? hits.map((s) => `<div class="combo-opt" data-sid="${s[1]}" data-name="${s[2]}" data-cat="${s[3]}"><span>${s[0]}</span><span style="color:var(--muted);font-size:12px;">${s[3]}</span></div>`).join("")
+          : `<div class="combo-opt" style="color:var(--muted);">找不到符合項目</div>`;
+        listEl.querySelectorAll("[data-sid]").forEach((opt) => {
+          opt.addEventListener("click", () => {
+            inp.value = `${opt.dataset.sid} ${opt.dataset.name}`;
+            resEl.innerHTML = `✅ 自動帶出：<br>B 欄 <code>${opt.dataset.sid}</code> ／ C 欄 <code>${opt.dataset.name}</code> ／ D 欄 <code>${opt.dataset.cat}</code>`;
+          });
+        });
+      };
+      inp.addEventListener("input", updateList);
+      updateList();
+    }
+  }
+  document.querySelectorAll("#sheet-tabs .tab-btn").forEach((b) => {
+    b.addEventListener("click", () => {
+      document.querySelectorAll("#sheet-tabs .tab-btn").forEach((x) => x.classList.remove("active"));
+      b.classList.add("active");
+      renderSheet(b.dataset.sheet);
+    });
+  });
+  renderSheet("watchlist");
+
+  /* === 9. 可勾選的日常清單（localStorage 記憶） === */
+  const CHECKS = [
+    "在『觀察清單』A 欄下拉新增感興趣的股票／ETF",
+    "幫不同股票在 F 欄『採用策略』挑好各自策略（預設/保守/長期）",
+    "每天 08:00 看 LINE 盤前快報，留意動態門檻與開盤劇本",
+    "每天 14:30 看單則選股摘要，有興趣再點連結看完整 HTML",
+    "真的下單買進後，填一列到『持股監控』讓系統幫你盯出場",
+    "賣出後把『持股監控.持股狀態』改成「已出場」",
+    "新增策略檔或新 ETF 上市時，手動跑一次 Sync workflow",
+  ];
+  const CHK_KEY = "stock-readme-checklist-v1";
+  const chkWrap = document.getElementById("checklist");
+  const loadChk = () => JSON.parse(localStorage.getItem(CHK_KEY) || "[]");
+  const renderChk = () => {
+    const doneSet = new Set(loadChk());
+    chkWrap.innerHTML = CHECKS.map((t, i) => `
+      <label class="chk-item ${doneSet.has(i) ? "done" : ""}">
+        <input type="checkbox" data-i="${i}" ${doneSet.has(i) ? "checked" : ""}>
+        <span>${t}</span>
+      </label>
+    `).join("");
+    chkWrap.querySelectorAll("input").forEach((inp) => {
+      inp.addEventListener("change", () => {
+        const cur = new Set(loadChk());
+        const idx = Number(inp.dataset.i);
+        inp.checked ? cur.add(idx) : cur.delete(idx);
+        localStorage.setItem(CHK_KEY, JSON.stringify([...cur]));
+        renderChk();
+      });
+    });
+  };
+  document.getElementById("chk-reset").addEventListener("click", () => {
+    localStorage.removeItem(CHK_KEY);
+    renderChk();
+  });
+  renderChk();
+})();
+</script>
+</body>
+</html>
